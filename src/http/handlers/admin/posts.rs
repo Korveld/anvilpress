@@ -11,7 +11,7 @@ use serde::Serialize;
 use crate::actions;
 use crate::http::handlers::admin::editor::{self, EditorUrls};
 use crate::http::handlers::admin::media_library::{self, FileEntry};
-use crate::http::handlers::admin::{previews, published_posts, restored_posts, trashed_posts};
+use crate::http::handlers::admin::{block_conversions, previews, published_posts, restored_posts, trashed_posts};
 use crate::http::handlers::blog;
 use crate::models::{Category, Media, Post, PostPolicy, SiteSettings, Status, Tag, User};
 use crate::support::blocks::Document;
@@ -274,6 +274,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
             index: route!(index)?,
             save: route!(update, post)?,
             preview: route!(previews::store)?,
+            block_conversions: route!(block_conversions::store)?,
             media_library: route!(media_library::index)?,
             publication: Some(route!(published_posts::store, post)?),
             restoration: Some(route!(restored_posts::store, post)?),
@@ -285,6 +286,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
             index: route!(index)?,
             save: route!(store)?,
             preview: route!(previews::store)?,
+            block_conversions: route!(block_conversions::store)?,
             media_library: route!(media_library::index)?,
             publication: None,
             restoration: None,

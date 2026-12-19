@@ -1,3 +1,4 @@
+pub mod block_conversions;
 pub mod categories;
 pub mod dashboard;
 pub mod editor;

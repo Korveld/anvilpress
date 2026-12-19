@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { AriaAttributes, ComponentType, KeyboardEvent } from 'react';
 
 import type { CaretTarget } from '@/blocks/caret';
+import type { Clipboard } from '@/blocks/paste';
 import type { Block, BlockData, BlockType, Inline } from '@/blocks/types';
 
 /** What every block's editor gets from the block editor. */
@@ -26,6 +27,8 @@ export interface BlockEditProps<Data> {
     onSlash: (query: string | null) => void;
     /** Keys for the block menu while it is open from this block; `true` when the menu took the key. */
     onMenuKey: (event: KeyboardEvent<HTMLElement>) => boolean;
+    /** Pasting into the block's text: inline into it, or whole blocks around it, split at the caret. */
+    onPaste: (clipboard: Clipboard, element: HTMLElement) => void;
     /** For the text field the menu belongs to: `aria-expanded` and the active option. */
     menuAria?: AriaAttributes;
 }

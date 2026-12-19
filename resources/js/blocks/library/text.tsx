@@ -22,6 +22,7 @@ function ParagraphEdit({
     onReplace,
     onSlash,
     onMenuKey,
+    onPaste,
     menuAria,
 }: BlockEditProps<Paragraph>) {
     function typed(element: HTMLElement, inputType: string) {
@@ -60,12 +61,21 @@ function ParagraphEdit({
             onMergeForward={onMergeForward}
             onTyped={typed}
             onKey={(event) => onMenuKey(event)}
+            onPasteContent={onPaste}
             aria={menuAria}
         />
     );
 }
 
-function HeadingEdit({ data, setData, editable, onSplit, onMergeBackward, onMergeForward }: BlockEditProps<Heading>) {
+function HeadingEdit({
+    data,
+    setData,
+    editable,
+    onSplit,
+    onMergeBackward,
+    onMergeForward,
+    onPaste,
+}: BlockEditProps<Heading>) {
     return (
         <RichText
             as={`h${data.level}`}
@@ -77,12 +87,13 @@ function HeadingEdit({ data, setData, editable, onSplit, onMergeBackward, onMerg
             onSplit={onSplit}
             onMergeBackward={onMergeBackward}
             onMergeForward={onMergeForward}
+            onPasteContent={onPaste}
         />
     );
 }
 
 /** Enter in the quote leaves it for a paragraph with the text after the caret; Shift+Enter breaks the line. */
-function QuoteEdit({ data, setData, editable, onSplit, onMergeBackward, onExit }: BlockEditProps<Quote>) {
+function QuoteEdit({ data, setData, editable, onSplit, onMergeBackward, onExit, onPaste }: BlockEditProps<Quote>) {
     const text = useRef<HTMLElement | null>(null);
 
     return (
@@ -98,6 +109,7 @@ function QuoteEdit({ data, setData, editable, onSplit, onMergeBackward, onExit }
                 }}
                 onSplit={onSplit}
                 onMergeBackward={onMergeBackward}
+                onPasteContent={onPaste}
             />
             <RichText
                 value={data.citation ?? ''}

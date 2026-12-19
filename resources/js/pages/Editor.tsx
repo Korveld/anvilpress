@@ -54,6 +54,7 @@ interface Urls {
     index: string;
     save: string;
     preview: string;
+    block_conversions: string;
     media_library: string;
     publication: string | null;
     restoration: string | null;
@@ -196,6 +197,7 @@ function EntryEditor({
                                 form={form}
                                 mode={mode}
                                 previewUrl={urls.preview}
+                                conversionUrl={urls.block_conversions}
                             />
                         </fieldset>
                     </main>
@@ -407,6 +409,7 @@ function Document({
     form,
     mode,
     previewUrl,
+    conversionUrl,
 }: {
     kind: Kind;
     post: Entry | null;
@@ -414,6 +417,7 @@ function Document({
     form: Form;
     mode: Mode;
     previewUrl: string;
+    conversionUrl: string;
 }) {
     const preview = usePreview(form.data.content, previewUrl, mode !== 'write');
     const words = useMemo(() => documentText(form.data.content).split(' ').filter(Boolean).length, [form.data.content]);
@@ -446,6 +450,7 @@ function Document({
                 {mode !== 'preview' && (
                     <div>
                         <BlockEditor
+                            conversionUrl={conversionUrl}
                             value={form.data.content}
                             onChange={(content) => form.setData('content', content)}
                         />

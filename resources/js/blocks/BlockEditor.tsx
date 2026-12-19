@@ -11,12 +11,16 @@ import {
     isCaretAtEnd,
     isCaretAtStart,
     restoreCaret,
+    splitAtCaret,
     textLength,
 } from '@/blocks/caret';
 import type { Caret, CaretTarget } from '@/blocks/caret';
 import { duplicate, editorBlocks, makeBlock, toDocument, withId } from '@/blocks/document';
 import type { Action, EditorBlock } from '@/blocks/document';
 import { historyKey, reduceHistory, startHistory } from '@/blocks/history';
+import { normalizeInline } from '@/blocks/inline';
+import { clipboardBlocks, convertMarkdown, textToBlocks } from '@/blocks/paste';
+import { insertInline, textSelection } from '@/blocks/format';
 import { FormatContext, FormatToolbar } from '@/blocks/FormatToolbar';
 import type { FormatToolbarHandle } from '@/blocks/FormatToolbar';
 import { BlockFrame } from '@/blocks/library/BlockFrame';
@@ -41,7 +45,16 @@ type Menu =
  * The content of a post or page as a list of blocks, each with its own small editor. The document is kept here and
  * reported through `onChange`; `value` is read once, so a new entry needs a new key.
  */
-export function BlockEditor({ value, onChange }: { value: Document; onChange: (document: Document) => void }) {
+export function BlockEditor({
+    value,
+    onChange,
+    conversionUrl,
+}: {
+    value: Document;
+    onChange: (document: Document) => void;
+    /** Where pasted Markdown is turned into blocks. */
+    conversionUrl: string;
+}) {
     const [history, record] = useReducer(reduceHistory, value, (document) => startHistory(editorBlocks(document)));
     const blocks = history.blocks;
     const [menu, setMenu] = useState<Menu | null>(null);
@@ -269,6 +282,31 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
             },
             onMenuKey(event) {
                 return menu?.kind === 'slash' && menu.blockId === block.id && menuKey(event, control);
+            },
+            async onPaste(clipboard, element) {
+                // Read now: converting Markdown waits for the server.
+                const selection = textSelection(element);
+                const [before, after] = splitAtCaret(element).map(normalizeInline);
+                const pasted =
+                    clipboardBlocks(clipboard) ??
+                    (await convertMarkdown(conversionUrl, clipboard.text).catch(() => textToBlocks(clipboard.text)));
+                if (pasted.length === 0) return;
+
+                if (pasted.length === 1 && pasted[0].type === 'paragraph') {
+                    if (selection) insertInline(selection, pasted[0].data.text);
+                    return;
+                }
+
+                // Whole blocks go around the caret: the text before it stays in this block, the text after it follows.
+                const text = blockDefinition(block.type)?.text;
+                if (!text) return;
+
+                const added = pasted.map(withId);
+                const kept = before ? [{ ...block, data: text.set(block.data as never, before) } as EditorBlock] : [];
+                const rest = after ? [makeBlock('paragraph', { text: after })] : [];
+                dispatch({ type: 'replace', id: block.id, blocks: [...kept, ...added, ...rest] });
+                focus(added[added.length - 1].id, 'end');
+                setAnnouncement(`Pasted ${added.length} blocks.`);
             },
             onReplace(replacement, at) {
                 const added = replacement.map(withId);

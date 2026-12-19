@@ -2,10 +2,12 @@ import { useCallback, useContext, useLayoutEffect, useRef } from 'react';
 import type { AriaAttributes, ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
 
 import { isCaretAtEnd, isCaretAtStart, splitAtCaret } from '@/blocks/caret';
-import { textSelection, toggleMark } from '@/blocks/format';
+import { insertInline, textSelection, toggleMark } from '@/blocks/format';
 import type { Mark } from '@/blocks/format';
 import { FormatContext } from '@/blocks/FormatToolbar';
 import { normalizeInline } from '@/blocks/inline';
+import { blocksToInline, clipboardBlocks, textToBlocks } from '@/blocks/paste';
+import type { Clipboard } from '@/blocks/paste';
 import type { Inline } from '@/blocks/types';
 
 export interface RichTextProps {
@@ -26,6 +28,8 @@ export interface RichTextProps {
     onMergeForward?: () => void;
     /** After typed input (`inputType` as the browser reports it), such as a paragraph checking for `## `. */
     onTyped?: (element: HTMLElement, inputType: string) => void;
+    /** Pasting into a block's main text, which may bring whole blocks; without it, the field takes the text only. */
+    onPasteContent?: (clipboard: Clipboard, element: HTMLElement) => void;
     /** More ARIA for the field, such as the block menu it controls. */
     aria?: AriaAttributes;
     /** Sees each key first; returning `true` means the block handled it, such as Tab in a list. */
@@ -51,6 +55,7 @@ export function RichText({
     onMergeForward,
     onTyped,
     onKey,
+    onPasteContent,
     aria,
 }: RichTextProps) {
     const element = useRef<HTMLElement | null>(null);
@@ -129,10 +134,24 @@ export function RichText({
         }
     }
 
-    /** Until pasting understands formatting, text arrives plain, so foreign markup never reaches the block. */
+    /** Foreign markup never reaches the field: the clipboard is turned into blocks first (`paste.ts`). */
     function onPaste(event: ClipboardEvent<HTMLElement>) {
         event.preventDefault();
-        document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
+        const node = element.current;
+        if (!node) return;
+
+        const clipboard = {
+            html: event.clipboardData.getData('text/html'),
+            text: event.clipboardData.getData('text/plain'),
+        };
+        if (onPasteContent) {
+            onPasteContent(clipboard, node);
+            return;
+        }
+
+        const selection = textSelection(node);
+        const blocks = clipboardBlocks(clipboard) ?? textToBlocks(clipboard.text);
+        if (selection) insertInline(selection, blocksToInline(blocks));
     }
 
     return (

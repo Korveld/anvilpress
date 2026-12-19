@@ -191,6 +191,27 @@ export function removeLink(selection: TextSelection) {
     changed(selection.root);
 }
 
+/** Puts formatted text in place of the selection, with the caret after it, as typing it would. */
+export function insertInline(selection: TextSelection, html: string) {
+    const { range, root } = selection;
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const nodes = Array.from(template.content.childNodes);
+
+    range.deleteContents();
+    range.insertNode(template.content);
+
+    const last = nodes[nodes.length - 1];
+    if (last) {
+        const caret = document.createRange();
+        caret.setStartAfter(last);
+        caret.collapse(true);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(caret);
+    }
+    changed(root);
+}
+
 /** Clears the formatting elements an operation emptied, then lets the field read its new text. */
 function changed(root: HTMLElement) {
     for (const element of Array.from(root.querySelectorAll('strong, em, code, a'))) {

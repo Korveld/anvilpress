@@ -21,8 +21,11 @@ export function editorBlocks(document: Document): EditorBlock[] {
     return document.blocks.length > 0 ? document.blocks.map(withId) : [makeBlock('paragraph', { text: '' })];
 }
 
+/** The document to save; the lone empty paragraph an empty document is edited with is no content. */
 export function toDocument(blocks: EditorBlock[]): Document {
-    return { version: VERSION, blocks: blocks.map(({ type, data }) => ({ type, data }) as Block) };
+    const empty = blocks.length === 1 && blocks[0].type === 'paragraph' && blocks[0].data.text === '';
+
+    return { version: VERSION, blocks: empty ? [] : blocks.map(({ type, data }) => ({ type, data }) as Block) };
 }
 
 export type Action =

@@ -236,6 +236,9 @@ async fn editors_update_anyones_post(app: Application) -> laravel::Result<()> {
         .missing("entry.author_id")
         .satisfies("urls.trash", |url: String| {
             url.ends_with(&format!("/admin/posts/{}", post.id))
+        })
+        .satisfies("urls.block_conversions", |url: String| {
+            url.ends_with("/admin/block-conversions")
         });
 
     app.put(format!("/admin/posts/{}", post.id))
