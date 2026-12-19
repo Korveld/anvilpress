@@ -1,13 +1,38 @@
 import { Heading2, Heading3, Heading4, Pilcrow, Quote as QuoteIcon } from 'lucide-react';
 import { useRef } from 'react';
 
-import { placeCaret } from '@/blocks/caret';
-import { registerBlock } from '@/blocks/registry';
+import { placeCaret, splitAtCaret } from '@/blocks/caret';
+import { inlineToPlain, normalizeInline } from '@/blocks/inline';
+import { registerBlock, typingShortcut } from '@/blocks/registry';
 import type { BlockEditProps, BlockVariant } from '@/blocks/registry';
 import { RichText } from '@/blocks/RichText';
 import type { Heading, Paragraph, Quote } from '@/blocks/types';
 
-function ParagraphEdit({ data, setData, editable, onSplit, onMergeBackward }: BlockEditProps<Paragraph>) {
+/** A paragraph also turns into another block when a shortcut is typed into it, such as `## ` or `---`. */
+function ParagraphEdit({
+    data,
+    setData,
+    editable,
+    onSplit,
+    onMergeBackward,
+    onMergeForward,
+    onReplace,
+}: BlockEditProps<Paragraph>) {
+    function typed(element: HTMLElement, inputType: string) {
+        if (inputType !== 'insertText') return;
+
+        // contenteditable types a space at the end of text as a no-break space.
+        const plain = (html: string) => inlineToPlain(html).replace(/\u00a0/g, ' ');
+        const [before, after] = splitAtCaret(element);
+        const found = typingShortcut(plain(before), normalizeInline(after), plain(element.innerHTML));
+        if (!found) return;
+
+        onReplace(found.paragraphAfter ? [found.block, { type: 'paragraph', data: { text: '' } }] : [found.block], {
+            index: found.paragraphAfter ? 1 : 0,
+            at: 'start',
+        });
+    }
+
     return (
         <RichText
             value={data.text}
@@ -17,11 +42,13 @@ function ParagraphEdit({ data, setData, editable, onSplit, onMergeBackward }: Bl
             editable={editable}
             onSplit={onSplit}
             onMergeBackward={onMergeBackward}
+            onMergeForward={onMergeForward}
+            onTyped={typed}
         />
     );
 }
 
-function HeadingEdit({ data, setData, editable, onSplit, onMergeBackward }: BlockEditProps<Heading>) {
+function HeadingEdit({ data, setData, editable, onSplit, onMergeBackward, onMergeForward }: BlockEditProps<Heading>) {
     return (
         <RichText
             as={`h${data.level}`}
@@ -32,6 +59,7 @@ function HeadingEdit({ data, setData, editable, onSplit, onMergeBackward }: Bloc
             editable={editable}
             onSplit={onSplit}
             onMergeBackward={onMergeBackward}
+            onMergeForward={onMergeForward}
         />
     );
 }
@@ -95,6 +123,15 @@ registerBlock({
         fromText: (text) => ({ level, text }),
         isActive: (data) => data.level === level,
     })),
+    // `#` is the post's title, so it starts a level 2 heading too.
+    shortcuts: (
+        [
+            ['#', 2],
+            ['##', 2],
+            ['###', 3],
+            ['####', 4],
+        ] as const
+    ).map(([prefix, level]) => ({ prefix, make: (text: string) => ({ level, text }) })),
 });
 
 registerBlock({
@@ -113,4 +150,5 @@ registerBlock({
             isActive: () => true,
         },
     ],
+    shortcuts: [{ prefix: '>', make: (text) => ({ text, citation: '' }) }],
 });

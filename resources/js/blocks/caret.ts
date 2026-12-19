@@ -87,6 +87,36 @@ export function placeCaret(element: HTMLElement, at: CaretTarget) {
     selection.addRange(range);
 }
 
+/** Whether the caret sits after every character and line break of `element`, with nothing selected. */
+export function isCaretAtEnd(element: HTMLElement) {
+    const range = rangeIn(element);
+    if (!range?.collapsed) return false;
+
+    const after = document.createRange();
+    after.selectNodeContents(element);
+    after.setStart(range.endContainer, range.endOffset);
+    const fragment = after.cloneContents();
+
+    return fragment.textContent === '' && !fragment.querySelector('br, img');
+}
+
+/**
+ * Whether the caret is on the first and on the last line of `element`, so ArrowUp or ArrowDown would leave it. An
+ * empty field, or a caret the browser gives no position, counts as both.
+ */
+export function caretLines(element: HTMLElement): { first: boolean; last: boolean } {
+    const range = rangeIn(element);
+    if (!range) return { first: false, last: false };
+
+    const caret = range.getClientRects()[0] ?? range.getBoundingClientRect();
+    if (!caret || caret.height === 0) return { first: true, last: true };
+
+    const box = element.getBoundingClientRect();
+    const line = parseFloat(getComputedStyle(element).lineHeight) || caret.height;
+
+    return { first: caret.top - box.top < line * 0.75, last: box.bottom - caret.bottom < line * 0.75 };
+}
+
 /** Moves focus into any block's element: a caret for text, the selection's end for a field, focus otherwise. */
 export function focusElement(element: HTMLElement, at: CaretTarget) {
     if (element.isContentEditable) {

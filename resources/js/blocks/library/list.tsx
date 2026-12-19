@@ -18,7 +18,7 @@ const key = (path: Path) => path.join('.');
  * Enter on an empty item leaves the list (or un-nests the item), and Backspace at an item's start joins it to the
  * one above; at the first item it turns into a paragraph before the list.
  */
-function ListEdit({ data, setData, editable, onReplace }: BlockEditProps<List>) {
+function ListEdit({ data, setData, editable, onReplace, onMergeForward }: BlockEditProps<List>) {
     const elements = useRef(new Map<string, HTMLElement>());
     const pending = useRef<{ path: Path; at: CaretTarget } | null>(null);
 
@@ -124,6 +124,9 @@ function ListEdit({ data, setData, editable, onReplace }: BlockEditProps<List>) 
                                 }}
                                 onSplit={(before, after) => split(path, before, after)}
                                 onMergeBackward={() => mergeBackward(path)}
+                                // Delete at the end of the last item pulls in the next block; inside the list it is
+                                // left to the browser.
+                                onMergeForward={key(path) === key(lastPath(data.items)) ? onMergeForward : undefined}
                                 onKey={(event) => onKey(path, event)}
                             />
                             {item.items && item.items.length > 0 && renderItems(item.items, path)}
@@ -157,4 +160,12 @@ registerBlock({
         fromSame: (data) => ({ ...data, ordered }),
         isActive: (data) => data.ordered === ordered,
     })),
+    shortcuts: (
+        [
+            ['-', false],
+            ['*', false],
+            ['1.', true],
+            ['1)', true],
+        ] as const
+    ).map(([prefix, ordered]) => ({ prefix, make: (text: string) => ({ ordered, items: [{ text }] }) })),
 });

@@ -93,6 +93,7 @@ registerBlock({
             isActive: () => true,
         },
     ],
+    shortcuts: [{ whole: /^```$/, make: () => ({ code: '', language: '' }) }],
 });
 
 registerBlock({

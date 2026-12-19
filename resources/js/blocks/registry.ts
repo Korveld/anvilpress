@@ -14,6 +14,8 @@ export interface BlockEditProps<Data> {
     onSplit: (before: Inline, after: Inline) => void;
     /** Backspace at the start: join the previous block, or remove this one when it is empty. */
     onMergeBackward: () => void;
+    /** Delete at the end: pull the next block's text in, or move to the next block when it isn't text. */
+    onMergeForward: () => void;
     /** Puts other blocks in this one's place, such as a list split around an emptied item. */
     onReplace: (blocks: Block[], focus?: { index: number; at: CaretTarget }) => void;
     /** Leaves the block for a new empty paragraph after it. */
@@ -46,6 +48,19 @@ export interface BlockDefinition<Type extends BlockType = BlockType> {
     /** Where the text of a block merged into this one lands, when that isn't its `text` (a list's last item). */
     mergeTarget?: TextAccess<BlockData[Type]>;
     variants?: BlockVariant<BlockData[Type]>[];
+    /** Markdown-like shortcuts typed into a paragraph, such as `## ` or `---`. */
+    shortcuts?: TypingShortcut<BlockData[Type]>[];
+}
+
+/** As in Gutenberg: a prefix turns a paragraph over on the space after it, whole text as soon as it is typed. */
+export interface TypingShortcut<Data> {
+    /** Typed at the start of a paragraph and followed by a space, such as `##`; the text after it is kept. */
+    prefix?: string;
+    /** The paragraph's whole text, such as `---`. */
+    whole?: RegExp;
+    make: (text: Inline) => Data;
+    /** A block that isn't text gets a paragraph after it to go on typing in. */
+    paragraphAfter?: boolean;
 }
 
 export interface TextAccess<Data> {
@@ -66,4 +81,30 @@ export function blockDefinition<Type extends BlockType>(type: Type): BlockDefini
 
 export function blockDefinitions(): BlockDefinition[] {
     return [...definitions.values()];
+}
+
+/**
+ * The block a paragraph turns into: `before` is its text before the caret (for prefixes), `rest` the formatted text
+ * after the caret, which a prefix's block keeps, and `whole` the paragraph's whole text.
+ */
+export function typingShortcut(
+    before: string,
+    rest: Inline,
+    whole: string,
+): { block: Block; paragraphAfter: boolean } | null {
+    const prefix = before.endsWith(' ') ? before.trim() : null;
+
+    for (const definition of definitions.values()) {
+        for (const shortcut of definition.shortcuts ?? []) {
+            const byPrefix = shortcut.prefix !== undefined && shortcut.prefix === prefix;
+            if (byPrefix || shortcut.whole?.test(whole)) {
+                return {
+                    block: { type: definition.type, data: shortcut.make(byPrefix ? rest : '') } as Block,
+                    paragraphAfter: shortcut.paragraphAfter ?? false,
+                };
+            }
+        }
+    }
+
+    return null;
 }

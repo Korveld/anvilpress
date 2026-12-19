@@ -1,7 +1,7 @@
 import { useCallback, useContext, useLayoutEffect, useRef } from 'react';
-import type { ClipboardEvent, KeyboardEvent } from 'react';
+import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
 
-import { isCaretAtStart, splitAtCaret } from '@/blocks/caret';
+import { isCaretAtEnd, isCaretAtStart, splitAtCaret } from '@/blocks/caret';
 import { textSelection, toggleMark } from '@/blocks/format';
 import type { Mark } from '@/blocks/format';
 import { FormatContext } from '@/blocks/FormatToolbar';
@@ -22,6 +22,10 @@ export interface RichTextProps {
     onSplit?: (before: Inline, after: Inline) => void;
     /** Backspace with the caret at the very start. */
     onMergeBackward?: () => void;
+    /** Delete with the caret at the very end. */
+    onMergeForward?: () => void;
+    /** After typed input (`inputType` as the browser reports it), such as a paragraph checking for `## `. */
+    onTyped?: (element: HTMLElement, inputType: string) => void;
     /** Sees each key first; returning `true` means the block handled it, such as Tab in a list. */
     onKey?: (event: KeyboardEvent<HTMLElement>, element: HTMLElement) => boolean;
 }
@@ -42,6 +46,8 @@ export function RichText({
     editable,
     onSplit,
     onMergeBackward,
+    onMergeForward,
+    onTyped,
     onKey,
 }: RichTextProps) {
     const element = useRef<HTMLElement | null>(null);
@@ -64,14 +70,18 @@ export function RichText({
         }
     }, [value]);
 
-    function onInput() {
-        if (!element.current) return;
+    function onInput(event: FormEvent<HTMLElement>) {
+        const node = element.current;
+        if (!node) return;
 
-        const html = normalizeInline(element.current.innerHTML);
-        if (html === '' && element.current.innerHTML !== '') element.current.innerHTML = '';
+        const html = normalizeInline(node.innerHTML);
+        if (html === '' && node.innerHTML !== '') node.innerHTML = '';
 
         shown.current = html;
         onChange(html);
+
+        const inputType = (event.nativeEvent as InputEvent).inputType;
+        if (inputType) onTyped?.(node, inputType);
     }
 
     function onKeyDown(event: KeyboardEvent<HTMLElement>) {
@@ -110,6 +120,9 @@ export function RichText({
         } else if (event.key === 'Backspace' && onMergeBackward && isCaretAtStart(node)) {
             event.preventDefault();
             onMergeBackward();
+        } else if (event.key === 'Delete' && onMergeForward && isCaretAtEnd(node)) {
+            event.preventDefault();
+            onMergeForward();
         }
     }
 

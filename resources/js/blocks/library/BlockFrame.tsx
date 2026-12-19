@@ -30,6 +30,7 @@ export function BlockFrame({
             ref={editable}
             tabIndex={0}
             role="group"
+            data-block-frame=""
             aria-label={label}
             onKeyDown={onKeyDown}
             className="rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"

@@ -1,8 +1,8 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { FocusEvent, Ref } from 'react';
+import type { FocusEvent, KeyboardEvent, Ref } from 'react';
 
 import '@/blocks/library';
-import { focusElement, textLength } from '@/blocks/caret';
+import { caretLines, focusElement, isCaretAtEnd, isCaretAtStart, textLength } from '@/blocks/caret';
 import type { CaretTarget } from '@/blocks/caret';
 import { editorBlocks, makeBlock, reduce, toDocument, withId } from '@/blocks/document';
 import type { EditorBlock } from '@/blocks/document';
@@ -57,15 +57,27 @@ export function BlockEditor({
         onChangeRef.current(toDocument(blocks));
     }, [blocks]);
 
+    /** Moves focus into a block; `false` when it isn't on the page (yet). */
+    function enter(id: string, at: CaretTarget) {
+        const registered = editables.current.get(id);
+        if (!registered) return false;
+
+        // A block's start is its first field (a list's first item); its registered one is where text merges in.
+        const first =
+            at === 'start'
+                ? container.current?.querySelector<HTMLElement>(`[data-block="${id}"] :is(${NAVIGABLE})`)
+                : null;
+        focusElement(first ?? registered, at);
+
+        return true;
+    }
+
     useLayoutEffect(() => {
         const target = pendingFocus.current;
-        const element = target && editables.current.get(target.id);
-        if (!target || !element) return;
-
-        pendingFocus.current = null;
-        focusElement(element, target.at);
+        if (target && enter(target.id, target.at)) pendingFocus.current = null;
     });
 
+    /** Focus after the blocks change: the block may only appear with the next render. */
     const focus = (id: string, at: CaretTarget) => {
         pendingFocus.current = { id, at };
     };
@@ -131,9 +143,29 @@ export function BlockEditor({
                     });
                     dispatch({ type: 'remove', id: block.id });
                     focus(previous.id, textLength(start));
-                } else {
-                    if (text === '') dispatch({ type: 'remove', id: block.id });
+                } else if (text === '') {
+                    dispatch({ type: 'remove', id: block.id });
                     focus(previous.id, 'end');
+                } else {
+                    enter(previous.id, 'end');
+                }
+            },
+            onMergeForward() {
+                const next = blocks[index + 1];
+                if (!next) return;
+
+                const definition = blockDefinition(block.type);
+                const target = definition?.mergeTarget ?? definition?.text;
+                const nextText = blockDefinition(next.type)?.text;
+
+                if (target && nextText) {
+                    const start = target.get(block.data as never);
+                    const end = nextText.get(next.data as never);
+                    dispatch({ type: 'update', id: block.id, data: target.set(block.data as never, start + end) });
+                    dispatch({ type: 'remove', id: next.id });
+                    focus(block.id, textLength(start));
+                } else {
+                    enter(next.id, 'start');
                 }
             },
             onReplace(replacement, at) {
@@ -187,6 +219,25 @@ export function BlockEditor({
         focus(block.id, 'end');
     }
 
+    /**
+     * Arrow keys at the edge of a field go on to the field before or after it, across blocks and inside them (list
+     * items, a quote's citation, an image's caption), as if the document were one text.
+     */
+    function navigate(event: KeyboardEvent<HTMLDivElement>) {
+        const step = arrowSteps[event.key];
+        if (!step || event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return;
+
+        const field = event.target as HTMLElement;
+        if (!atEdge(field, event.key) || !container.current) return;
+
+        const fields = Array.from(container.current.querySelectorAll<HTMLElement>(NAVIGABLE));
+        const next = fields[fields.indexOf(field) + step];
+        if (!next) return;
+
+        event.preventDefault();
+        focusElement(next, step < 0 ? 'end' : 'start');
+    }
+
     function onBlur(event: FocusEvent) {
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);
     }
@@ -199,6 +250,7 @@ export function BlockEditor({
                 onBlur={onBlur}
                 onKeyDown={(event) => {
                     if (!event.metaKey && !event.ctrlKey && !event.altKey && !typing) setTyping(true);
+                    navigate(event);
                 }}
                 onMouseMove={() => typing && setTyping(false)}
             >
@@ -211,6 +263,7 @@ export function BlockEditor({
                     return (
                         <div
                             key={block.id}
+                            data-block={block.id}
                             className="relative"
                             onFocus={() => {
                                 setFocused(block.id);
@@ -250,6 +303,32 @@ export function BlockEditor({
             </div>
         </FormatContext>
     );
+}
+
+const NAVIGABLE = '[data-rich-text], textarea, [data-block-frame]';
+const arrowSteps: Record<string, number> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
+
+/** Whether the arrow key would leave the field: its first or last line, its start or end; a block frame always. */
+function atEdge(field: HTMLElement, key: string) {
+    if (field.matches('[data-block-frame]')) return true;
+
+    if (field.matches('[data-rich-text]')) {
+        if (key === 'ArrowLeft') return isCaretAtStart(field);
+        if (key === 'ArrowRight') return isCaretAtEnd(field);
+
+        return key === 'ArrowUp' ? caretLines(field).first : caretLines(field).last;
+    }
+
+    if (field instanceof HTMLTextAreaElement) {
+        const { selectionStart: start, selectionEnd: end, value } = field;
+        if (start !== end) return false;
+        if (key === 'ArrowLeft') return start === 0;
+        if (key === 'ArrowRight') return start === value.length;
+
+        return key === 'ArrowUp' ? !value.slice(0, start).includes('\n') : !value.slice(start).includes('\n');
+    }
+
+    return false;
 }
 
 /** Switches the block between kinds, keeping its content. */

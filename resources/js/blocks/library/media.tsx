@@ -88,7 +88,14 @@ function ImageEdit({ data, setData, editable, onExit, onRemove }: BlockEditProps
     );
 }
 
-registerBlock({ type: 'separator', title: 'Separator', icon: Minus, create: () => ({}), Edit: SeparatorEdit });
+registerBlock({
+    type: 'separator',
+    title: 'Separator',
+    icon: Minus,
+    create: () => ({}),
+    Edit: SeparatorEdit,
+    shortcuts: [{ whole: /^-{3,}$/, make: () => ({}), paragraphAfter: true }],
+});
 
 registerBlock({
     type: 'image',
