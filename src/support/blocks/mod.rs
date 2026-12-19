@@ -9,8 +9,10 @@ use laravel::db;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod from_markdown;
 mod render;
 
+pub use from_markdown::from_markdown;
 pub use render::{render, to_plain_text};
 
 /// The version of the document format; it changes only with a migration of the stored documents.
@@ -302,6 +304,21 @@ fn is_image_url(url: &str) -> bool {
     let web = url.starts_with("https://") || url.starts_with("http://");
 
     (site_path || web) && url.len() <= 2_048 && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(c),
+        }
+    }
+    escaped
 }
 
 #[cfg(test)]

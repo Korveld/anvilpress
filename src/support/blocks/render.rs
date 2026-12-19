@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::sync::LazyLock;
 
-use super::{Block, Document, Inline, ListItem, inline_html, is_image_url};
+use super::{Block, Document, Inline, ListItem, escape, inline_html, is_image_url};
 use crate::support::markdown;
 
 /// The text is cleaned again here, not only when saved: documents also come from migrations and older versions.
@@ -84,21 +84,6 @@ fn render_list(ordered: bool, items: &[ListItem], html: &mut String) {
 
 fn inline(text: &Inline) -> String {
     RENDERED_INLINE.clean(text.as_str()).to_string()
-}
-
-fn escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(c),
-        }
-    }
-    escaped
 }
 
 /// The words of the document without markup, for descriptions and excerpts. Images and separators have no words.

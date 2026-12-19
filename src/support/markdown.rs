@@ -1,11 +1,12 @@
-use pulldown_cmark::{Event, Options, Parser, TagEnd, html};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
+
+/// The Markdown the site understands, the same for rendering, plain text and converting to blocks.
+pub const OPTIONS: Options = Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
 
 /// Renders Markdown to HTML that is safe to show: raw HTML in the source is sanitized, not trusted...
 pub fn render(source: &str) -> String {
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
-
     let mut unsafe_html = String::with_capacity(source.len() * 3 / 2);
-    html::push_html(&mut unsafe_html, Parser::new_ext(source, options));
+    html::push_html(&mut unsafe_html, Parser::new_ext(source, OPTIONS));
 
     ammonia::clean(&unsafe_html)
 }
@@ -14,12 +15,20 @@ pub fn render(source: &str) -> String {
 pub fn to_plain_text(source: &str) -> String {
     let mut text = String::with_capacity(source.len());
 
-    for event in Parser::new_ext(source, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH) {
+    for event in Parser::new_ext(source, OPTIONS) {
         match event {
             Event::Text(value) | Event::Code(value) => text.push_str(&value),
-            Event::SoftBreak | Event::HardBreak | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item) => {
-                text.push(' ')
-            }
+            Event::SoftBreak
+            | Event::HardBreak
+            | Event::Start(Tag::List(_))
+            | Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::Item
+                | TagEnd::CodeBlock
+                | TagEnd::TableCell
+                | TagEnd::Table,
+            ) => text.push(' '),
             _ => {}
         }
     }
@@ -34,8 +43,11 @@ mod tests {
     #[test]
     fn it_extracts_plain_text() {
         assert_eq!(
-            to_plain_text("# Title\n\nSome **bold** `code`.\n\n<script>alert(1)</script>\n\n- one\n- two"),
-            "Title Some bold code. one two"
+            to_plain_text(
+                "# Title\n\nSome **bold** `code`.\n\n<script>alert(1)</script>\n\n- one\n  - nested\n- two\n\n\
+                 | a | b |\n| - | - |\n| 1 | 2 |\nAfter"
+            ),
+            "Title Some bold code. one nested two a b 1 2 After"
         );
     }
 
