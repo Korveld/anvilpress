@@ -2,6 +2,7 @@ use std::io::Cursor;
 
 use app::actions::media::{clean_name, upload_stem};
 use app::models::{Media, MediaFolder, Page, Post, User};
+use app::support::blocks;
 use laravel::http::client::Attachment;
 use laravel::storage::{self, FakeDisk};
 use laravel::testing::prelude::*;
@@ -612,15 +613,23 @@ async fn the_file_page_warns_about_posts_that_show_it(app: Application) -> larav
         .assert_see_text("No posts or pages show this file right now.");
 
     Post::factory()
-        .state(|post, _| post.content("![Sunset](http://localhost/media-sizes/medium/photo.png)"))
+        .state(|post, _| {
+            post.content(blocks::from_markdown(
+                "![Sunset](http://localhost/media-sizes/medium/photo.png)",
+            ))
+        })
         .create()
         .await?;
     Page::factory()
-        .state(|page, _| page.content("[Download](/media/photo.png)"))
+        .state(|page, _| page.content(blocks::from_markdown("[Download](/media/photo.png)")))
         .create()
         .await?;
     Post::factory()
-        .state(|post, _| post.content("![Other](/media/photo.png.bak) ![Elsewhere](/media/events/photo.png)"))
+        .state(|post, _| {
+            post.content(blocks::from_markdown(
+                "![Other](/media/photo.png.bak) ![Elsewhere](/media/events/photo.png)",
+            ))
+        })
         .create()
         .await?;
 
@@ -656,11 +665,11 @@ async fn renaming_a_folder_moves_everything_under_it(app: Application) -> larave
     let outside = upload(&app, &editor, None, Attachment::fake_image("events-flyer.png", 20, 20)).await;
 
     Post::factory()
-        .state(|post, _| post.content("![Poster](/media/events/poster.png)"))
+        .state(|post, _| post.content(blocks::from_markdown("![Poster](/media/events/poster.png)")))
         .create()
         .await?;
     Post::factory()
-        .state(|post, _| post.content("![Flyer](/media/events-flyer.png)"))
+        .state(|post, _| post.content(blocks::from_markdown("![Flyer](/media/events-flyer.png)")))
         .create()
         .await?;
 

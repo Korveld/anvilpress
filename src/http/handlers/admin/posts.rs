@@ -9,11 +9,12 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions;
-use crate::http::handlers::admin::editor::EditorUrls;
+use crate::http::handlers::admin::editor::{self, EditorUrls};
 use crate::http::handlers::admin::media_library::{self, FileEntry};
-use crate::http::handlers::admin::{previews, published_posts, restored_posts, trashed_posts};
+use crate::http::handlers::admin::{block_conversions, previews, published_posts, restored_posts, trashed_posts};
 use crate::http::handlers::blog;
 use crate::models::{Category, Media, Post, PostPolicy, SiteSettings, Status, Tag, User};
+use crate::support::blocks::Document;
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -33,7 +34,7 @@ pub struct StorePost {
     title: String,
     #[validate(max_length(255))]
     slug: Option<String>,
-    content: Option<String>,
+    content: Option<serde_json::Value>,
     #[validate(max_length(1000))]
     excerpt: Option<String>,
     #[serde(default)]
@@ -55,7 +56,7 @@ pub struct UpdatePost {
     title: String,
     #[validate(max_length(255))]
     slug: Option<String>,
-    content: Option<String>,
+    content: Option<serde_json::Value>,
     #[validate(max_length(1000))]
     excerpt: Option<String>,
     #[serde(default)]
@@ -144,13 +145,14 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     let slug = slug_for(form.slug.as_deref(), &form.title, None).await?;
     let featured_media_id = featured_image(form.featured_media_id).await?;
+    let content = editor::content(form.content)?;
 
     let post = db::transaction(async |_| {
         let post = create!(Post {
             author: &user,
             title: &form.title,
             slug: &slug,
-            content: form.content.as_deref().unwrap_or_default(),
+            content: &content,
             excerpt: form.excerpt.as_deref().unwrap_or_default(),
             featured_media_id: featured_media_id,
         })
@@ -184,12 +186,13 @@ pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::
 
     let slug = slug_for(form.slug.as_deref(), &form.title, Some(post.id)).await?;
     let featured_media_id = featured_image(form.featured_media_id).await?;
+    let content = editor::content(form.content)?;
 
     db::transaction(async |_| {
         update!(post {
             title: &form.title,
             slug: &slug,
-            content: form.content.as_deref().unwrap_or_default(),
+            content: &content,
             excerpt: form.excerpt.as_deref().unwrap_or_default(),
             featured_media_id: featured_media_id,
         })
@@ -223,7 +226,7 @@ struct EditorPost {
     id: u64,
     title: String,
     slug: String,
-    content: String,
+    content: Document,
     excerpt: String,
     status: Status,
     published_at: Option<Timestamp>,
@@ -271,6 +274,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
             index: route!(index)?,
             save: route!(update, post)?,
             preview: route!(previews::store)?,
+            block_conversions: route!(block_conversions::store)?,
             media_library: route!(media_library::index)?,
             publication: Some(route!(published_posts::store, post)?),
             restoration: Some(route!(restored_posts::store, post)?),
@@ -282,6 +286,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
             index: route!(index)?,
             save: route!(store)?,
             preview: route!(previews::store)?,
+            block_conversions: route!(block_conversions::store)?,
             media_library: route!(media_library::index)?,
             publication: None,
             restoration: None,

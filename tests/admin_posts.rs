@@ -1,4 +1,5 @@
 use app::models::{Category, Post, Status, Tag, User};
+use app::support::blocks;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
@@ -113,20 +114,21 @@ async fn authors_create_drafts_with_categories_and_tags(app: Application) -> lar
         .state(|tag, _| tag.name("rust").slug("rust"))
         .create()
         .await?;
-    let news_id = news.id.to_string();
-    let rust_id = rust.id.to_string();
 
     let response = app
         .post("/admin/posts")
         .acting_as(&author)
-        .form([
-            ("title", "Hello, AnvilPress"),
-            ("slug", ""),
-            ("content", "First post."),
-            ("category_ids[]", news_id.as_str()),
-            ("tag_ids[]", rust_id.as_str()),
-            ("new_tags", "Release Notes, rust"),
-        ])
+        .json(json!({
+            "title": "Hello, AnvilPress",
+            "slug": "",
+            "content": { "version": 1, "blocks": [
+                { "type": "heading", "data": { "level": 2, "text": "Hello" } },
+                { "type": "paragraph", "data": { "text": "First <strong>post</strong>.<script>alert(1)</script>" } },
+            ] },
+            "category_ids": [news.id],
+            "tag_ids": [rust.id],
+            "new_tags": "Release Notes, rust",
+        }))
         .await;
 
     let post = Post::query()
@@ -138,7 +140,7 @@ async fn authors_create_drafts_with_categories_and_tags(app: Application) -> lar
     response.assert_redirect_to(format!("/admin/posts/{}/edit", post.id));
     assert_eq!(post.author_id, author.id);
     assert_eq!(post.status, Status::Draft);
-    assert_eq!(post.content, "First post.");
+    assert_eq!(post.content, blocks::from_markdown("## Hello\n\nFirst **post**."));
     assert_eq!(
         post.categories.iter().map(|category| category.id).collect::<Vec<_>>(),
         [news.id]
@@ -157,7 +159,7 @@ async fn a_post_needs_a_title(app: Application) -> laravel::Result<()> {
 
     app.post("/admin/posts")
         .acting_as(&author)
-        .form([("title", ""), ("content", "No title")])
+        .form([("title", "")])
         .await
         .assert_invalid(&["title"]);
 
@@ -234,11 +236,14 @@ async fn editors_update_anyones_post(app: Application) -> laravel::Result<()> {
         .missing("entry.author_id")
         .satisfies("urls.trash", |url: String| {
             url.ends_with(&format!("/admin/posts/{}", post.id))
+        })
+        .satisfies("urls.block_conversions", |url: String| {
+            url.ends_with("/admin/block-conversions")
         });
 
     app.put(format!("/admin/posts/{}", post.id))
         .acting_as(&editor)
-        .form([("title", "Renamed"), ("slug", "renamed"), ("content", "New text")])
+        .form([("title", "Renamed"), ("slug", "renamed")])
         .await
         .assert_redirect_to(format!("/admin/posts/{}/edit", post.id))
         .assert_session_has("status", "Post saved.");
@@ -466,11 +471,7 @@ async fn the_excerpt_is_saved_and_describes_the_post(app: Application) -> larave
 
     app.post("/admin/posts")
         .acting_as(&author)
-        .form([
-            ("title", "With an excerpt"),
-            ("content", "The body."),
-            ("excerpt", "A short summary."),
-        ])
+        .form([("title", "With an excerpt"), ("excerpt", "A short summary.")])
         .await
         .assert_redirect();
 
@@ -487,6 +488,59 @@ async fn the_excerpt_is_saved_and_describes_the_post(app: Application) -> larave
     app.get("/blog/with-an-excerpt")
         .await
         .assert_see_html(r#"<meta name="description" content="A short summary.">"#);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn content_must_be_a_valid_document(app: Application) -> laravel::Result<()> {
+    let author = User::factory().create().await?;
+
+    for content in [
+        json!("Plain text is not a document."),
+        json!({ "version": 1, "blocks": [{ "type": "heading", "data": { "level": 1, "text": "Too big" } }] }),
+        json!({ "version": 1, "blocks": [{ "type": "video", "data": {} }] }),
+    ] {
+        app.post("/admin/posts")
+            .acting_as(&author)
+            .json(json!({ "title": "Broken", "content": content }))
+            .await
+            .assert_invalid(&["content"]);
+    }
+
+    app.post("/admin/posts")
+        .acting_as(&author)
+        .json(json!({ "title": "Broken", "content": {
+            "version": 1,
+            "blocks": [{ "type": "paragraph", "data": { "text": "fine" } }, { "type": "heading", "data": { "level": 5, "text": "x" } }]
+        } }))
+        .await
+        .assert_invalid_messages(&[("content", "Block 2: A heading's level must be 2, 3 or 4.")]);
+
+    app.assert_database_count("posts", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn documents_keep_their_spaces_and_empty_fields(app: Application) -> laravel::Result<()> {
+    let author = User::factory().create().await?;
+    let content = json!({ "version": 1, "blocks": [
+        { "type": "paragraph", "data": { "text": "" } },
+        { "type": "paragraph", "data": { "text": " spaced <em>text</em> " } },
+        { "type": "quote", "data": { "text": "Words", "citation": "" } },
+        { "type": "code", "data": { "code": "    indented\n", "language": "" } },
+    ] });
+
+    app.post("/admin/posts")
+        .acting_as(&author)
+        .json(json!({ "title": "  Spaced  ", "content": content }))
+        .await
+        .assert_redirect();
+
+    let post = Post::query().first_or_fail().await?;
+    assert_eq!(post.title, "Spaced");
+    assert_eq!(serde_json::to_value(&post.content)?, content);
 
     Ok(())
 }

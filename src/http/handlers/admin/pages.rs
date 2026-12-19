@@ -9,9 +9,12 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::actions::pages::Tree;
-use crate::http::handlers::admin::editor::EditorUrls;
-use crate::http::handlers::admin::{media_library, previews, published_pages, restored_pages, trashed_pages};
+use crate::http::handlers::admin::editor::{self, EditorUrls};
+use crate::http::handlers::admin::{
+    block_conversions, media_library, previews, published_pages, restored_pages, trashed_pages,
+};
 use crate::models::{Page, PagePolicy, SiteSettings, Status, User};
+use crate::support::blocks::Document;
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -30,7 +33,7 @@ pub struct StorePage {
     title: String,
     #[validate(max_length(255))]
     slug: Option<String>,
-    content: Option<String>,
+    content: Option<serde_json::Value>,
     parent_id: Option<u64>,
 }
 
@@ -41,7 +44,7 @@ pub struct UpdatePage {
     title: String,
     #[validate(max_length(255))]
     slug: Option<String>,
-    content: Option<String>,
+    content: Option<serde_json::Value>,
     parent_id: Option<u64>,
 }
 
@@ -105,13 +108,14 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     let parent_id = parent_for(form.parent_id, None).await?;
     let slug = slug_for(form.slug.as_deref(), &form.title, parent_id, None).await?;
+    let content = editor::content(form.content)?;
 
     let page = create!(Page {
         author: &user,
         parent_id: parent_id,
         title: &form.title,
         slug: &slug,
-        content: form.content.as_deref().unwrap_or_default(),
+        content: &content,
     })
     .await?;
 
@@ -131,12 +135,13 @@ pub async fn update(mut page: Page, Valid(form): Valid<UpdatePage>) -> laravel::
 
     let parent_id = parent_for(form.parent_id, Some(page.id)).await?;
     let slug = slug_for(form.slug.as_deref(), &form.title, parent_id, Some(page.id)).await?;
+    let content = editor::content(form.content)?;
 
     update!(page {
         parent_id: parent_id,
         title: &form.title,
         slug: &slug,
-        content: form.content.as_deref().unwrap_or_default(),
+        content: &content,
     })
     .await?;
 
@@ -163,7 +168,7 @@ struct EditorPage {
     id: u64,
     title: String,
     slug: String,
-    content: String,
+    content: Document,
     status: Status,
     published_at: Option<Timestamp>,
     deleted_at: Option<Timestamp>,
@@ -206,6 +211,7 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
             index: route!(index)?,
             save: route!(update, page)?,
             preview: route!(previews::store)?,
+            block_conversions: route!(block_conversions::store)?,
             media_library: route!(media_library::index)?,
             publication: Some(route!(published_pages::store, page)?),
             restoration: Some(route!(restored_pages::store, page)?),
@@ -217,6 +223,7 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
             index: route!(index)?,
             save: route!(store)?,
             preview: route!(previews::store)?,
+            block_conversions: route!(block_conversions::store)?,
             media_library: route!(media_library::index)?,
             publication: None,
             restoration: None,

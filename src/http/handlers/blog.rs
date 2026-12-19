@@ -3,7 +3,7 @@ use laravel::view::{Html, View};
 use serde::Serialize;
 
 use crate::models::{Media, Post};
-use crate::support::markdown;
+use crate::support::blocks;
 
 /// The post's featured image: `url` is absolute, as link previews need...
 #[derive(Serialize)]
@@ -32,7 +32,7 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
         None => None,
     };
 
-    let body = Html::raw(markdown::render(&post.content));
+    let body = Html::raw(blocks::render(&post.content));
     let description = post.summary();
     let canonical_url = route!(show, &post.slug)?;
 

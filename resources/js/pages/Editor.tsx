@@ -3,6 +3,12 @@ import { ArrowLeft, Check, Columns2, Copy, ExternalLink, Eye, ImagePlus, PenLine
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 
+import { BlockEditor } from '@/blocks/BlockEditor';
+import { documentText } from '@/blocks/document';
+import { MediaContext } from '@/blocks/media';
+import type { ChosenImage } from '@/blocks/media';
+import type { Document as BlockDocument } from '@/blocks/types';
+import { VERSION } from '@/blocks/types';
 import { Logo } from '@/components/Logo';
 import { MediaPicker } from '@/components/MediaPicker';
 import type { FileEntry } from '@/components/MediaPicker';
@@ -21,7 +27,7 @@ interface Entry {
     id: number;
     title: string;
     slug: string;
-    content: string;
+    content: BlockDocument;
     status: Status;
     published_at: string | null;
     deleted_at: string | null;
@@ -48,6 +54,7 @@ interface Urls {
     index: string;
     save: string;
     preview: string;
+    block_conversions: string;
     media_library: string;
     publication: string | null;
     restoration: string | null;
@@ -70,6 +77,12 @@ interface Props {
 }
 
 type Mode = 'write' | 'split' | 'preview';
+
+const pickerTitles = {
+    file: { title: 'Link to a file', confirm: 'Link' },
+    featured: { title: 'Choose a featured image', confirm: 'Set featured image' },
+    block: { title: 'Choose an image', confirm: 'Use image' },
+};
 
 const nouns: Record<Kind, { one: string; many: string }> = {
     post: { one: 'post', many: 'Posts' },
@@ -96,7 +109,7 @@ function EntryEditor({
     const form = useForm<FormData>({
         title: post?.title ?? '',
         slug: post?.slug ?? '',
-        content: post?.content ?? '',
+        content: post?.content ?? { version: VERSION, blocks: [] },
         excerpt: post?.excerpt ?? '',
         category_ids: post?.category_ids ?? [],
         tag_ids: post?.tag_ids ?? [],
@@ -105,37 +118,39 @@ function EntryEditor({
         parent_id: post?.parent_id ?? null,
     });
     const [mode, setMode] = useState<Mode>('write');
-    const [picker, setPicker] = useState<'insert' | 'featured' | null>(null);
+    const [picker, setPicker] = useState<'featured' | 'block' | 'file' | null>(null);
+    const blockChoice = useRef<((chosen: ChosenImage | null) => void) | null>(null);
     const [featured, setFeatured] = useState<FileEntry | null>(post?.featured_media ?? null);
-    const content = useRef<HTMLTextAreaElement>(null);
     const trashed = post?.deleted_at != null;
     const noun = nouns[kind];
 
-    form.transform(({ title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id }) =>
-        kind === 'post'
+    // The document as the block editor last reported it: the form's own copy only updates with its next render, and
+    // Cmd+S right after a keystroke can come first.
+    const latestContent = useRef(form.data.content);
+
+    form.transform(({ title, slug, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id }) => {
+        const content = latestContent.current;
+
+        return kind === 'post'
             ? { title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id }
-            : { title, slug, content, parent_id },
-    );
+            : { title, slug, content, parent_id };
+    });
 
-    /** Puts the chosen file into the text where the cursor was, as an image or, for a PDF, a link... */
-    function insertMedia(file: FileEntry, alt: string) {
-        const markdown = file.is_image
-            ? `![${alt.replace(/[[\]]/g, '')}](${file.src})`
-            : `[${file.filename}](${file.src})`;
-        const textarea = content.current;
-        const text = form.data.content;
-        const start = textarea?.selectionStart ?? text.length;
-        const end = textarea?.selectionEnd ?? text.length;
-        const before = text.slice(0, start);
-        const block = `${before && !before.endsWith('\n') ? '\n\n' : ''}${markdown}\n`;
+    /** A block asking for a file (an image, or any file to link to): the picker answers, closing it answers nothing. */
+    const media = useMemo(() => {
+        const ask = (mode: 'block' | 'file') =>
+            new Promise<ChosenImage | null>((resolve) => {
+                blockChoice.current = resolve;
+                setPicker(mode);
+            });
 
-        form.setData('content', before + block + text.slice(end));
+        return { chooseImage: () => ask('block'), chooseFile: () => ask('file') };
+    }, []);
+
+    function closePicker(chosen: ChosenImage | null = null) {
+        blockChoice.current?.(chosen);
+        blockChoice.current = null;
         setPicker(null);
-
-        requestAnimationFrame(() => {
-            textarea?.focus();
-            textarea?.setSelectionRange(start + block.length, start + block.length);
-        });
     }
 
     function chooseFeatured(file: FileEntry | null) {
@@ -162,7 +177,7 @@ function EntryEditor({
     useLeaveWarning(form.isDirty);
 
     return (
-        <>
+        <MediaContext.Provider value={media}>
             <Head title={post ? `Edit: ${post.title}` : `New ${noun.one}`} />
 
             <form onSubmit={save} className="flex h-screen flex-col">
@@ -188,8 +203,8 @@ function EntryEditor({
                                 form={form}
                                 mode={mode}
                                 previewUrl={urls.preview}
-                                contentRef={content}
-                                onAddMedia={() => setPicker('insert')}
+                                latestContent={latestContent}
+                                conversionUrl={urls.block_conversions}
                             />
                         </fieldset>
                     </main>
@@ -217,21 +232,24 @@ function EntryEditor({
             <MediaPicker
                 url={urls.media_library}
                 open={picker !== null}
-                title={picker === 'featured' ? 'Choose a featured image' : 'Add media'}
-                confirmLabel={picker === 'featured' ? 'Set featured image' : 'Insert'}
-                imagesOnly={picker === 'featured'}
-                askAlt={picker === 'insert'}
-                onChoose={(file, alt) => (picker === 'featured' ? chooseFeatured(file) : insertMedia(file, alt))}
-                onClose={() => setPicker(null)}
+                title={pickerTitles[picker ?? 'block'].title}
+                confirmLabel={pickerTitles[picker ?? 'block'].confirm}
+                imagesOnly={picker !== 'file'}
+                askAlt={picker === 'block'}
+                onChoose={(file, alt) => {
+                    if (picker === 'featured') chooseFeatured(file);
+                    else closePicker({ file, alt });
+                }}
+                onClose={() => closePicker()}
             />
-        </>
+        </MediaContext.Provider>
     );
 }
 
 interface FormData {
     title: string;
     slug: string;
-    content: string;
+    content: BlockDocument;
     excerpt: string;
     category_ids: number[];
     tag_ids: number[];
@@ -398,8 +416,8 @@ function Document({
     form,
     mode,
     previewUrl,
-    contentRef,
-    onAddMedia,
+    conversionUrl,
+    latestContent,
 }: {
     kind: Kind;
     post: Entry | null;
@@ -407,11 +425,12 @@ function Document({
     form: Form;
     mode: Mode;
     previewUrl: string;
-    contentRef: RefObject<HTMLTextAreaElement | null>;
-    onAddMedia: () => void;
+    conversionUrl: string;
+    latestContent: RefObject<BlockDocument>;
 }) {
     const preview = usePreview(form.data.content, previewUrl, mode !== 'write');
-    const minutes = Math.max(1, Math.round(form.data.content.split(/\s+/).filter(Boolean).length / 200));
+    const words = useMemo(() => documentText(form.data.content).split(' ').filter(Boolean).length, [form.data.content]);
+    const minutes = Math.max(1, Math.round(words / 200));
     const updatedAgo = useRelativeTime(post?.updated_at ?? null);
 
     return (
@@ -432,33 +451,24 @@ function Document({
             />
             <FieldError message={form.errors.title} />
 
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-fg-muted">
-                    {post?.author ?? author} · {minutes} min read{updatedAgo ? ` · Updated ${updatedAgo}` : ''}
-                </p>
-                {mode !== 'preview' && (
-                    <Button variant="secondary" onClick={onAddMedia}>
-                        <ImagePlus className="size-4" aria-hidden />
-                        Add media
-                    </Button>
-                )}
-            </div>
+            <p className="mt-2 text-sm text-fg-muted">
+                {post?.author ?? author} · {minutes} min read{updatedAgo ? ` · Updated ${updatedAgo}` : ''}
+            </p>
 
             <div className={`mt-8 ${mode === 'split' ? 'grid gap-8 lg:grid-cols-2' : ''}`}>
                 {mode !== 'preview' && (
                     <div>
-                        <label htmlFor="post-content" className="sr-only">
-                            Content
-                        </label>
-                        <textarea
-                            id="post-content"
-                            ref={contentRef}
+                        <BlockEditor
+                            conversionUrl={conversionUrl}
                             value={form.data.content}
-                            onChange={(event) => form.setData('content', event.target.value)}
-                            placeholder="Write in Markdown…"
-                            className="field-sizing-content min-h-96 w-full resize-none bg-transparent font-mono text-sm leading-relaxed text-fg placeholder:text-fg-muted focus:outline-none"
+                            onChange={(content) => {
+                                latestContent.current = content;
+                                form.setData('content', content);
+                                // Its block number may no longer point at the same block.
+                                if (form.errors.content) form.clearErrors('content');
+                            }}
+                            error={form.errors.content}
                         />
-                        <FieldError message={form.errors.content} />
                     </div>
                 )}
                 {mode !== 'write' && (
@@ -840,7 +850,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** Renders the Markdown on the server, debounced, whenever the preview is visible... */
-function usePreview(content: string, url: string, enabled: boolean) {
+function usePreview(content: BlockDocument, url: string, enabled: boolean) {
     const [html, setHtml] = useState<string | null>(null);
     const [failed, setFailed] = useState(false);
     const latest = useRef(0);
@@ -947,14 +957,8 @@ function useSiteTimezone() {
 }
 
 /** A rough plain-text version for the search preview; the site builds the real one on the server... */
-function summary(excerpt: string, content: string) {
-    const text = (excerpt.trim() || content)
-        .replace(/<[^>]*>/g, ' ')
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-        .replace(/[*_`#>~|]/g, '')
-        .split(/\s+/)
-        .filter(Boolean)
-        .join(' ');
+function summary(excerpt: string, content: BlockDocument) {
+    const text = excerpt.trim().split(/\s+/).filter(Boolean).join(' ') || documentText(content);
 
     return text.length > 160 ? `${text.slice(0, 160).trimEnd()}…` : text || 'The start of the text appears here.';
 }

@@ -14,6 +14,8 @@
         "types:check": "tsc --noEmit",
         "check": "vp check",
         "check:fix": "vp check --fix",
+        "test": "vp test",
+        "test:browser": "playwright test",
         "icons": "node scripts/icons.mjs"
     },
     "dependencies": {
@@ -34,9 +36,12 @@
         "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
     },
     "devDependencies": {
+        "@playwright/test": "^1.66.1",
         "@types/alpinejs": "^3.17.0",
+        "@types/jsdom": "^30.0.0",
         "@types/node": "^22.13.5",
         "concurrently": "^10.0.6",
+        "jsdom": "^29.1.1",
         "laravel-vite-plugin": "^3.2.0",
         "lucide-static": "^1.94.0",
         "nodemon": "3.1.11",

@@ -38,6 +38,7 @@ pub fn routes(route: &mut Router) {
             route.post("/pages/{page}/restoration", admin::restored_pages::store);
             route.delete("/trash/pages/{page}", admin::trashed_pages::destroy);
             route.post("/previews", admin::previews::store);
+            route.post("/block-conversions", admin::block_conversions::store);
             resource!(categories).except([Action::Create, Action::Show]);
             resource!(tags).except([Action::Create, Action::Show]);
             resource!(users).except([Action::Show]);

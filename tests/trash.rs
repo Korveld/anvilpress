@@ -1,5 +1,6 @@
 use app::actions::{pages, posts, publishing};
 use app::models::{Page, Post, Status};
+use app::support::blocks;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
@@ -47,7 +48,7 @@ async fn trashed_posts_are_never_published_by_the_scheduler(app: Application) ->
 async fn a_summary_falls_back_to_the_start_of_the_content(_app: Application) -> laravel::Result<()> {
     let long = "word ".repeat(100);
     let post = Post::factory()
-        .state(move |post, _| post.excerpt("").content(&long))
+        .state(move |post, _| post.excerpt("").content(blocks::from_markdown(&long)))
         .create()
         .await?;
 

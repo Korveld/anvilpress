@@ -120,16 +120,12 @@ pub async fn content_linking_to(prefix: &str) -> laravel::Result<u64> {
         )
         .collect();
 
-    let mut posts = Post::content.like(&patterns[0]);
-    let mut pages = Page::content.like(&patterns[0]);
+    // The addresses sit in the blocks' JSON (image URLs, links in text, classic Markdown); its text form keeps
+    // slashes unescaped, so the patterns match it as they matched Markdown.
+    let mentions = db::raw!("content::text LIKE ANY (ARRAY[{...patterns}])");
 
-    for pattern in &patterns[1..] {
-        posts |= Post::content.like(pattern);
-        pages |= Page::content.like(pattern);
-    }
-
-    let posts = Post::query().filter(posts);
-    let pages = Page::query().filter(pages);
+    let posts = Post::query().filter(mentions.clone());
+    let pages = Page::query().filter(mentions);
 
     Ok(posts.count().await? + pages.count().await?)
 }

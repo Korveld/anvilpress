@@ -1,4 +1,5 @@
 use app::models::{Category, Post, Status, Tag, User};
+use app::support::blocks;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
@@ -18,7 +19,7 @@ async fn a_published_post_is_shown_by_its_slug(app: Application) -> laravel::Res
         .state(|post, _| {
             post.title("Hello, AnvilPress")
                 .slug("hello-anvilpress")
-                .content("First paragraph.\n\nSecond paragraph.")
+                .content(blocks::from_markdown("First paragraph.\n\nSecond paragraph."))
         })
         .create()
         .await?;
@@ -69,7 +70,7 @@ async fn markdown_is_rendered_and_sanitized(app: Application) -> laravel::Result
         .state(|post, _| {
             post.title("<script>alert(1)</script>")
                 .slug("xss")
-                .content("Some **bold** text.\n\n<script>alert(2)</script>\n\n<img src=x onerror=alert(3)>\n\n[click](javascript:alert(4))")
+                .content(blocks::from_markdown("Some **bold** text.\n\n<script>alert(2)</script>\n\n<img src=x onerror=alert(3)>\n\n[click](javascript:alert(4))"))
         })
         .create()
         .await?;

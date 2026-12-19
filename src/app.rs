@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware, share_site_settings};
@@ -6,6 +7,8 @@ use crate::models::User;
 use crate::routes;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
+
+const BLOCK_DOCUMENT_FIELDS: [&str; 2] = ["content", "content.*"];
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -28,6 +31,10 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            // A block document is content as written: spaces at the edges of text and code, and empty fields, are
+            // part of it. `Document::parse` checks it instead.
+            middleware.replace(TrimStrings::except(BLOCK_DOCUMENT_FIELDS));
+            middleware.replace(ConvertEmptyStringsToNull::except(BLOCK_DOCUMENT_FIELDS));
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(share_site_settings)
