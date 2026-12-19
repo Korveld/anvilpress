@@ -1,16 +1,18 @@
 import { Plus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent } from 'react';
+import type { DragEvent, FocusEvent, KeyboardEvent } from 'react';
 
 import '@/blocks/library';
 import { caretLines, focusElement, isCaretAtEnd, isCaretAtStart, textLength } from '@/blocks/caret';
 import type { CaretTarget } from '@/blocks/caret';
-import { editorBlocks, makeBlock, reduce, toDocument, withId } from '@/blocks/document';
+import { duplicate, editorBlocks, makeBlock, reduce, toDocument, withId } from '@/blocks/document';
 import type { EditorBlock } from '@/blocks/document';
 import { FormatContext, FormatToolbar } from '@/blocks/FormatToolbar';
 import type { FormatToolbarHandle } from '@/blocks/FormatToolbar';
 import { BlockFrame } from '@/blocks/library/BlockFrame';
 import { BlockMenu, MENU_ID, menuKey, optionId } from '@/blocks/BlockMenu';
+import { BlockOptions, blockShortcut } from '@/blocks/BlockOptions';
+import type { BlockAction, TurnInto } from '@/blocks/BlockOptions';
 import type { MenuControl } from '@/blocks/BlockMenu';
 import { blockDefinition, blockDefinitions, insertItems } from '@/blocks/registry';
 import type { BlockDefinition, BlockEditProps, BlockVariant, InsertItem } from '@/blocks/registry';
@@ -31,17 +33,18 @@ type Menu =
  */
 export function BlockEditor({ value, onChange }: { value: Document; onChange: (document: Document) => void }) {
     const [blocks, dispatch] = useReducer(reduce, value, editorBlocks);
-    const [focused, setFocused] = useState<string | null>(null);
-    // While typing the block toolbar hides, so it never covers the text above; moving the mouse brings it back.
-    const [typing, setTyping] = useState(false);
-    // Selected text gets the formatting toolbar instead.
-    const [formatting, setFormatting] = useState(false);
     const [menu, setMenu] = useState<Menu | null>(null);
+    // Where a dragged block would land: a slot from 0 (before the first block) to the count (after the last).
+    const [dropIndex, setDropIndex] = useState<number | null>(null);
+    const dragging = useRef<string | null>(null);
+    // Read out by screen readers after a block moves, is copied or is deleted.
+    const [announcement, setAnnouncement] = useState('');
     const [active, setActive] = useState(0);
     const container = useRef<HTMLDivElement>(null);
     const formatToolbar = useRef<FormatToolbarHandle>(null);
     const editables = useRef(new Map<string, HTMLElement>());
     const pendingFocus = useRef<{ id: string; at: CaretTarget } | null>(null);
+    const pendingRestore = useRef<{ element: HTMLElement; range: Range | null } | null>(null);
     const reported = useRef(blocks);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
@@ -71,6 +74,17 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
     useLayoutEffect(() => {
         const target = pendingFocus.current;
         if (target && enter(target.id, target.at)) pendingFocus.current = null;
+
+        // Moving a block moves its element, and the browser drops the focus of an element it moves.
+        const restore = pendingRestore.current;
+        if (restore) {
+            pendingRestore.current = null;
+            restore.element.focus();
+            if (restore.range) {
+                window.getSelection()?.removeAllRanges();
+                window.getSelection()?.addRange(restore.range);
+            }
+        }
     });
 
     /** Focus after the blocks change: the block may only appear with the next render. */
@@ -241,6 +255,116 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
         focus(block.id, 'end');
     }
 
+    function titleOf(block: EditorBlock) {
+        return blockDefinition(block.type)?.title ?? block.type;
+    }
+
+    function turnIntoFor(block: EditorBlock): TurnInto[] {
+        return choicesFor(block).map((choice) => ({
+            name: choice.variant.name,
+            title: choice.variant.title,
+            icon: choice.variant.icon,
+            active: choice.definition.type === block.type && choice.variant.isActive(block.data),
+            apply: () => switchTo(block, choice),
+        }));
+    }
+
+    /** Moves a block to a slot, keeping the focus and selection where they were (in the block, or on its handle). */
+    function move(block: EditorBlock, index: number) {
+        if (index < 0 || index > blocks.length) return;
+
+        const active = document.activeElement;
+        const selection = window.getSelection();
+        if (active instanceof HTMLElement && active.closest('[data-block]')?.getAttribute('data-block') === block.id) {
+            pendingRestore.current = {
+                element: active,
+                range: selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null,
+            };
+        } else {
+            focus(block.id, 'start');
+        }
+        dispatch({ type: 'move', id: block.id, index });
+    }
+
+    function run(action: BlockAction, block: EditorBlock, index: number) {
+        const name = titleOf(block);
+
+        if (action === 'up' || action === 'down') {
+            const to = action === 'up' ? index - 1 : index + 2;
+            if (to < 0 || to > blocks.length) return;
+            move(block, to);
+            setAnnouncement(`${name} block moved ${action}.`);
+        } else if (action === 'duplicate') {
+            const copy = duplicate(block);
+            dispatch({ type: 'insert', after: block.id, blocks: [copy] });
+            focus(copy.id, 'start');
+            setAnnouncement(`${name} block duplicated.`);
+        } else {
+            actions(block, index).onRemove('backward');
+            setAnnouncement(`${name} block deleted.`);
+        }
+    }
+
+    function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+        const action = blockShortcut(event);
+        const wrapper = (event.target as HTMLElement).closest('[data-block]');
+        const index = blocks.findIndex(({ id }) => id === wrapper?.getAttribute('data-block'));
+
+        if (action && index >= 0) {
+            event.preventDefault();
+            run(action, blocks[index], index);
+            return;
+        }
+        navigate(event);
+    }
+
+    function startDrag(event: DragEvent<HTMLButtonElement>, block: EditorBlock) {
+        dragging.current = block.id;
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', titleOf(block));
+
+        const wrapper = event.currentTarget.closest('[data-block]');
+        if (wrapper) event.dataTransfer.setDragImage(wrapper, 0, 0);
+    }
+
+    function endDrag() {
+        dragging.current = null;
+        setDropIndex(null);
+    }
+
+    /** The slot under the pointer: before the first block whose middle is below it, or after the last. */
+    function onDragOver(event: DragEvent<HTMLDivElement>) {
+        if (!dragging.current || !container.current) return;
+
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+
+        const wrappers = Array.from(container.current.querySelectorAll(':scope > [data-block]'));
+        const index = wrappers.findIndex((wrapper) => {
+            const rect = wrapper.getBoundingClientRect();
+            return event.clientY < rect.top + rect.height / 2;
+        });
+        const slot = index < 0 ? wrappers.length : index;
+        if (slot !== dropIndex) setDropIndex(slot);
+    }
+
+    function onDrop(event: DragEvent<HTMLDivElement>) {
+        const block = blocks.find(({ id }) => id === dragging.current);
+        if (!block || dropIndex === null) return;
+
+        event.preventDefault();
+        move(block, dropIndex);
+        setAnnouncement(`${titleOf(block)} block moved.`);
+        endDrag();
+    }
+
+    /** Whether a drop at the slot would move the dragged block at all. */
+    function movesAt(slot: number) {
+        const from = blocks.findIndex(({ id }) => id === dragging.current);
+
+        return dropIndex === slot && from >= 0 && slot !== from && slot !== from + 1;
+    }
+
     /**
      * Arrow keys at the edge of a field go on to the field before or after it, across blocks and inside them (list
      * items, a quote's citation, an image's caption), as if the document were one text.
@@ -261,10 +385,7 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
     }
 
     function onBlur(event: FocusEvent) {
-        if (event.currentTarget.contains(event.relatedTarget)) return;
-
-        setFocused(null);
-        if (menu?.kind === 'slash') setMenu(null);
+        if (!event.currentTarget.contains(event.relatedTarget) && menu?.kind === 'slash') setMenu(null);
     }
 
     return (
@@ -273,16 +394,16 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
                 ref={container}
                 className="ap-prose"
                 onBlur={onBlur}
-                onKeyDown={(event) => {
-                    if (!event.metaKey && !event.ctrlKey && !event.altKey && !typing) setTyping(true);
-                    navigate(event);
+                onKeyDown={onKeyDown}
+                onDragOver={onDragOver}
+                onDrop={onDrop}
+                onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropIndex(null);
                 }}
-                onMouseMove={() => typing && setTyping(false)}
             >
                 {blocks.map((block, index) => {
                     const definition = blockDefinition(block.type);
                     const Edit = definition?.Edit;
-                    const choices = focused === block.id && !typing && !formatting ? choicesFor(block) : [];
                     const blockActions = actions(block, index);
                     const slashHere = menu?.kind === 'slash' && menu.blockId === block.id;
 
@@ -292,18 +413,20 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
                             data-block={block.id}
                             className="group relative"
                             onFocus={() => {
-                                setFocused(block.id);
                                 if (menu?.kind === 'slash' && menu.blockId !== block.id) setMenu(null);
                             }}
                         >
+                            {movesAt(index) && <DropLine />}
                             <InsertButton label="Add a block here" onClick={(button) => openMenu(block.id, button)} />
-                            {choices.length > 1 && (
-                                <BlockToolbar
-                                    block={block}
-                                    choices={choices}
-                                    onSwitch={(choice) => switchTo(block, choice)}
-                                />
-                            )}
+                            <BlockOptions
+                                title={titleOf(block)}
+                                first={index === 0}
+                                last={index === blocks.length - 1}
+                                turnInto={turnIntoFor(block)}
+                                onAction={(action) => run(action, block, index)}
+                                onDragStart={(event) => startDrag(event, block)}
+                                onDragEnd={endDrag}
+                            />
                             {Edit ? (
                                 <Edit
                                     data={block.data as never}
@@ -337,6 +460,11 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
                         </div>
                     );
                 })}
+                {movesAt(blocks.length) && (
+                    <div className="relative h-0">
+                        <DropLine />
+                    </div>
+                )}
                 <button
                     type="button"
                     onClick={(event) => openMenu(null, event.currentTarget)}
@@ -345,7 +473,10 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
                     <Plus className="size-4" aria-hidden />
                     Add block
                 </button>
-                <FormatToolbar container={container} onVisible={setFormatting} ref={formatToolbar} />
+                <FormatToolbar container={container} ref={formatToolbar} />
+                <div aria-live="polite" className="sr-only">
+                    {announcement}
+                </div>
                 {menu && (
                     <BlockMenu
                         anchor={
@@ -387,6 +518,11 @@ function InsertButton({ label, onClick }: { label: string; onClick: (button: HTM
     );
 }
 
+/** Where a dragged block would land, in the gap above the block it is drawn in. */
+function DropLine() {
+    return <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-2.5 h-0.5 rounded-full bg-accent" />;
+}
+
 const NAVIGABLE = '[data-rich-text], textarea, [data-block-frame]';
 const arrowSteps: Record<string, number> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
 
@@ -411,43 +547,4 @@ function atEdge(field: HTMLElement, key: string) {
     }
 
     return false;
-}
-
-/** Switches the block between kinds, keeping its content. */
-function BlockToolbar({
-    block,
-    choices,
-    onSwitch,
-}: {
-    block: EditorBlock;
-    choices: Choice[];
-    onSwitch: (choice: Choice) => void;
-}) {
-    return (
-        <div
-            role="toolbar"
-            aria-label="Block type"
-            className="absolute -top-11 left-0 z-10 flex gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-sm"
-            onMouseDown={(event) => event.preventDefault()}
-        >
-            {choices.map((choice) => {
-                const active = choice.definition.type === block.type && choice.variant.isActive(block.data);
-                const Icon = choice.variant.icon;
-
-                return (
-                    <button
-                        key={choice.variant.name}
-                        type="button"
-                        title={choice.variant.title}
-                        aria-label={choice.variant.title}
-                        aria-pressed={active}
-                        onClick={() => onSwitch(choice)}
-                        className={`rounded-md p-1.5 ${active ? 'bg-accent/15 text-accent-fg' : 'text-fg-secondary hover:bg-elevated hover:text-fg'}`}
-                    >
-                        <Icon className="size-4" aria-hidden />
-                    </button>
-                );
-            })}
-        </div>
-    );
 }

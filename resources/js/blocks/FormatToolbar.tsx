@@ -34,12 +34,9 @@ const marks: { mark: Mark; title: string; shortcut: string; icon: ReactNode }[] 
  */
 export function FormatToolbar({
     container,
-    onVisible,
     ref,
 }: {
     container: RefObject<HTMLElement | null>;
-    /** Whether the toolbar shows, so the block toolbar can make way for it. */
-    onVisible: (visible: boolean) => void;
     ref?: Ref<FormatToolbarHandle>;
 }) {
     const [shown, setShown] = useState<Shown | null>(null);
@@ -48,9 +45,6 @@ export function FormatToolbar({
     );
     const editingRef = useRef(editing);
     editingRef.current = editing;
-    const visible = editing !== null || shown !== null;
-
-    useEffect(() => onVisible(visible), [visible, onVisible]);
 
     useEffect(() => {
         function update() {

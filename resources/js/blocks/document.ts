@@ -30,7 +30,9 @@ export type Action =
     | { type: 'replace'; id: string; blocks: EditorBlock[] }
     | { type: 'insert'; after: string | null; blocks: EditorBlock[] }
     | { type: 'insert-before'; before: string; blocks: EditorBlock[] }
-    | { type: 'remove'; id: string };
+    | { type: 'remove'; id: string }
+    /** `index` is the slot among the blocks as they are, from 0 (before the first) to their count (after the last). */
+    | { type: 'move'; id: string; index: number };
 
 export function reduce(blocks: EditorBlock[], action: Action): EditorBlock[] {
     switch (action.type) {
@@ -49,6 +51,15 @@ export function reduce(blocks: EditorBlock[], action: Action): EditorBlock[] {
             const index = blocks.findIndex(({ id }) => id === action.before);
 
             return [...blocks.slice(0, index), ...action.blocks, ...blocks.slice(index)];
+        }
+        case 'move': {
+            const from = blocks.findIndex(({ id }) => id === action.id);
+            if (from < 0 || action.index === from || action.index === from + 1) return blocks;
+
+            const rest = blocks.filter(({ id }) => id !== action.id);
+            const to = action.index > from ? action.index - 1 : action.index;
+
+            return [...rest.slice(0, to), blocks[from], ...rest.slice(to)];
         }
         case 'remove': {
             const rest = blocks.filter(({ id }) => id !== action.id);
@@ -104,4 +115,9 @@ function decode(text: string) {
         .replace(/&quot;/g, '"')
         .replace(/&#39;/g, "'")
         .replace(/&amp;/g, '&');
+}
+
+/** A copy of the block with an id of its own; its data is copied too, so editing one never changes the other. */
+export function duplicate(block: EditorBlock): EditorBlock {
+    return withId(structuredClone({ type: block.type, data: block.data }) as Block);
 }
