@@ -6,6 +6,8 @@ import { focusElement, textLength } from '@/blocks/caret';
 import type { CaretTarget } from '@/blocks/caret';
 import { editorBlocks, makeBlock, reduce, toDocument, withId } from '@/blocks/document';
 import type { EditorBlock } from '@/blocks/document';
+import { FormatContext, FormatToolbar } from '@/blocks/FormatToolbar';
+import type { FormatToolbarHandle } from '@/blocks/FormatToolbar';
 import { BlockFrame } from '@/blocks/library/BlockFrame';
 import { blockDefinition, blockDefinitions } from '@/blocks/registry';
 import type { BlockDefinition, BlockEditProps, BlockVariant } from '@/blocks/registry';
@@ -37,7 +39,11 @@ export function BlockEditor({
     const [focused, setFocused] = useState<string | null>(null);
     // While typing the block toolbar hides, so it never covers the text above; moving the mouse brings it back.
     const [typing, setTyping] = useState(false);
+    // Selected text gets the formatting toolbar instead.
+    const [formatting, setFormatting] = useState(false);
     const lastFocused = useRef<string | null>(null);
+    const container = useRef<HTMLDivElement>(null);
+    const formatToolbar = useRef<FormatToolbarHandle>(null);
     const editables = useRef(new Map<string, HTMLElement>());
     const pendingFocus = useRef<{ id: string; at: CaretTarget } | null>(null);
     const reported = useRef(blocks);
@@ -186,59 +192,63 @@ export function BlockEditor({
     }
 
     return (
-        <div
-            className="ap-prose"
-            onBlur={onBlur}
-            onKeyDown={(event) => {
-                if (!event.metaKey && !event.ctrlKey && !event.altKey && !typing) setTyping(true);
-            }}
-            onMouseMove={() => typing && setTyping(false)}
-        >
-            {blocks.map((block, index) => {
-                const definition = blockDefinition(block.type);
-                const Edit = definition?.Edit;
-                const choices = focused === block.id && !typing ? choicesFor(block) : [];
-                const blockActions = actions(block, index);
+        <FormatContext value={formatToolbar}>
+            <div
+                ref={container}
+                className="ap-prose"
+                onBlur={onBlur}
+                onKeyDown={(event) => {
+                    if (!event.metaKey && !event.ctrlKey && !event.altKey && !typing) setTyping(true);
+                }}
+                onMouseMove={() => typing && setTyping(false)}
+            >
+                {blocks.map((block, index) => {
+                    const definition = blockDefinition(block.type);
+                    const Edit = definition?.Edit;
+                    const choices = focused === block.id && !typing && !formatting ? choicesFor(block) : [];
+                    const blockActions = actions(block, index);
 
-                return (
-                    <div
-                        key={block.id}
-                        className="relative"
-                        onFocus={() => {
-                            setFocused(block.id);
-                            lastFocused.current = block.id;
-                        }}
-                    >
-                        {choices.length > 1 && (
-                            <BlockToolbar
-                                block={block}
-                                choices={choices}
-                                onSwitch={(choice) => switchTo(block, choice)}
-                            />
-                        )}
-                        {Edit ? (
-                            <Edit
-                                data={block.data as never}
-                                setData={(data) => dispatch({ type: 'update', id: block.id, data })}
-                                editable={editable(block.id)}
-                                {...blockActions}
-                            />
-                        ) : (
-                            <BlockFrame
-                                label={`${block.type} block, not supported`}
-                                editable={editable(block.id)}
-                                onExit={blockActions.onExit}
-                                onRemove={blockActions.onRemove}
-                            >
-                                <p className="text-sm text-fg-muted">
-                                    This “{block.type}” block can't be edited here; it is kept as it is.
-                                </p>
-                            </BlockFrame>
-                        )}
-                    </div>
-                );
-            })}
-        </div>
+                    return (
+                        <div
+                            key={block.id}
+                            className="relative"
+                            onFocus={() => {
+                                setFocused(block.id);
+                                lastFocused.current = block.id;
+                            }}
+                        >
+                            {choices.length > 1 && (
+                                <BlockToolbar
+                                    block={block}
+                                    choices={choices}
+                                    onSwitch={(choice) => switchTo(block, choice)}
+                                />
+                            )}
+                            {Edit ? (
+                                <Edit
+                                    data={block.data as never}
+                                    setData={(data) => dispatch({ type: 'update', id: block.id, data })}
+                                    editable={editable(block.id)}
+                                    {...blockActions}
+                                />
+                            ) : (
+                                <BlockFrame
+                                    label={`${block.type} block, not supported`}
+                                    editable={editable(block.id)}
+                                    onExit={blockActions.onExit}
+                                    onRemove={blockActions.onRemove}
+                                >
+                                    <p className="text-sm text-fg-muted">
+                                        This “{block.type}” block can't be edited here; it is kept as it is.
+                                    </p>
+                                </BlockFrame>
+                            )}
+                        </div>
+                    );
+                })}
+                <FormatToolbar container={container} onVisible={setFormatting} ref={formatToolbar} />
+            </div>
+        </FormatContext>
     );
 }
 

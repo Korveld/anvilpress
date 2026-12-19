@@ -1,7 +1,10 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef } from 'react';
 import type { ClipboardEvent, KeyboardEvent } from 'react';
 
 import { isCaretAtStart, splitAtCaret } from '@/blocks/caret';
+import { textSelection, toggleMark } from '@/blocks/format';
+import type { Mark } from '@/blocks/format';
+import { FormatContext } from '@/blocks/FormatToolbar';
 import { normalizeInline } from '@/blocks/inline';
 import type { Inline } from '@/blocks/types';
 
@@ -23,6 +26,8 @@ export interface RichTextProps {
     onKey?: (event: KeyboardEvent<HTMLElement>, element: HTMLElement) => boolean;
 }
 
+const shortcuts: Record<string, Mark> = { b: 'strong', i: 'em', e: 'code' };
+
 /**
  * One block's formatted text, edited in place with `contenteditable`. React doesn't render its content: the element
  * keeps what the browser typed, and only a new value from outside (a merge, an undo) replaces it.
@@ -41,6 +46,7 @@ export function RichText({
 }: RichTextProps) {
     const element = useRef<HTMLElement | null>(null);
     const shown = useRef(value);
+    const formatToolbar = useContext(FormatContext);
     const editableRef = useRef(editable);
     editableRef.current = editable;
 
@@ -73,6 +79,27 @@ export function RichText({
         if (!node || event.nativeEvent.isComposing) return;
         if (onKey?.(event, node)) return;
 
+        if (event.metaKey || event.ctrlKey) {
+            const key = event.key.toLowerCase();
+            const mark = shortcuts[key];
+            if (mark) {
+                event.preventDefault();
+                const selection = textSelection(node);
+                if (selection) toggleMark(mark, selection);
+                return;
+            }
+            if (key === 'k') {
+                event.preventDefault();
+                formatToolbar?.current?.editLink();
+                return;
+            }
+            // Underline has no place in a block's text; the browser would add a `u` the server drops.
+            if (key === 'u') {
+                event.preventDefault();
+                return;
+            }
+        }
+
         if (event.key === 'Enter' && event.shiftKey) {
             event.preventDefault();
             document.execCommand('insertLineBreak');
@@ -100,6 +127,7 @@ export function RichText({
             aria-multiline="true"
             aria-label={label}
             data-placeholder={placeholder}
+            data-rich-text=""
             onInput={onInput}
             onKeyDown={onKeyDown}
             onPaste={onPaste}

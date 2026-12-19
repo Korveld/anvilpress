@@ -39,6 +39,25 @@ function clean(parent: ParentNode) {
         for (const attribute of Array.from(element.attributes)) {
             if (!(element.tagName === 'A' && attribute.name === 'href')) element.removeAttribute(attribute.name);
         }
+        if (element.tagName !== 'BR' && element.textContent === '' && !element.querySelector('br')) element.remove();
+    }
+    mergeNeighbours(parent);
+}
+
+/** `<strong>a</strong><strong>b</strong>`, as formatting a word at a time leaves it, becomes `<strong>ab</strong>`. */
+function mergeNeighbours(parent: ParentNode) {
+    for (const node of Array.from(parent.childNodes)) {
+        const next = node.nextSibling;
+        if (
+            node instanceof Element &&
+            next instanceof Element &&
+            node.tagName === next.tagName &&
+            node.tagName !== 'BR' &&
+            node.getAttribute('href') === next.getAttribute('href')
+        ) {
+            next.prepend(...node.childNodes);
+            node.remove();
+        }
     }
 }
 

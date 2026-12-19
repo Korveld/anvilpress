@@ -1,0 +1,267 @@
+import { Bold, Code, Italic, Link, Unlink } from 'lucide-react';
+import { createContext, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import type { ReactNode, Ref, RefObject } from 'react';
+import { createPortal } from 'react-dom';
+
+import { isMarkActive, linkAddress, linkAt, removeLink, setLink, textSelection, toggleMark } from '@/blocks/format';
+import type { Mark, TextSelection } from '@/blocks/format';
+
+export interface FormatToolbarHandle {
+    /** Cmd/Ctrl+K: edit the link the selection is in, or link the selection. */
+    editLink: () => void;
+}
+
+/** Lets a text field's shortcuts reach the toolbar. */
+export const FormatContext = createContext<RefObject<FormatToolbarHandle | null> | null>(null);
+
+interface Shown {
+    rect: DOMRect;
+    marks: Record<Mark, boolean>;
+    link: string | null;
+    selected: boolean;
+}
+
+const marks: { mark: Mark; title: string; shortcut: string; icon: ReactNode }[] = [
+    { mark: 'strong', title: 'Bold', shortcut: 'B', icon: <Bold className="size-4" aria-hidden /> },
+    { mark: 'em', title: 'Italic', shortcut: 'I', icon: <Italic className="size-4" aria-hidden /> },
+    { mark: 'code', title: 'Code', shortcut: 'E', icon: <Code className="size-4" aria-hidden /> },
+];
+
+/**
+ * Floats above selected text in the editor's blocks: bold, italic, code and link. With the caret inside a link it
+ * shows the link's address, to edit or remove it. Clicks keep the selection, so formatting applies to it.
+ */
+export function FormatToolbar({
+    container,
+    onVisible,
+    ref,
+}: {
+    container: RefObject<HTMLElement | null>;
+    /** Whether the toolbar shows, so the block toolbar can make way for it. */
+    onVisible: (visible: boolean) => void;
+    ref?: Ref<FormatToolbarHandle>;
+}) {
+    const [shown, setShown] = useState<Shown | null>(null);
+    const [editing, setEditing] = useState<{ selection: TextSelection; value: string; error: string | null } | null>(
+        null,
+    );
+    const editingRef = useRef(editing);
+    editingRef.current = editing;
+    const visible = editing !== null || shown !== null;
+
+    useEffect(() => onVisible(visible), [visible, onVisible]);
+
+    useEffect(() => {
+        function update() {
+            if (editingRef.current) return;
+
+            const selection = textSelection(container.current);
+            const link = selection && linkAt(selection);
+            if (!selection || (selection.range.collapsed && !link)) {
+                setShown(null);
+                return;
+            }
+
+            setShown({
+                rect: selection.range.getBoundingClientRect(),
+                marks: {
+                    strong: isMarkActive('strong', selection),
+                    em: isMarkActive('em', selection),
+                    code: isMarkActive('code', selection),
+                },
+                link: link?.getAttribute('href') ?? null,
+                selected: !selection.range.collapsed,
+            });
+        }
+
+        document.addEventListener('selectionchange', update);
+        window.addEventListener('scroll', update, true);
+
+        return () => {
+            document.removeEventListener('selectionchange', update);
+            window.removeEventListener('scroll', update, true);
+        };
+    }, [container]);
+
+    function startLink() {
+        const selection = textSelection(container.current);
+        if (!selection) return;
+
+        const range = selection.range.cloneRange();
+        setEditing({
+            selection: { range, root: selection.root },
+            value: linkAt(selection)?.getAttribute('href') ?? '',
+            error: null,
+        });
+    }
+
+    useImperativeHandle(ref, () => ({ editLink: startLink }));
+
+    /** Puts the saved selection back in its field, where the toolbar's own field took the focus from it. */
+    function restore(selection: TextSelection) {
+        selection.root.focus();
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(selection.range);
+    }
+
+    function applyLink() {
+        if (!editing) return;
+
+        const href = linkAddress(editing.value);
+        if (!href) {
+            setEditing({ ...editing, error: 'Use a web or email address, or a path on this site such as /about.' });
+            return;
+        }
+
+        restore(editing.selection);
+        setLink(editing.selection, href);
+        setEditing(null);
+    }
+
+    function unlink() {
+        const selection = editing?.selection ?? textSelection(container.current);
+        if (!selection) return;
+
+        restore(selection);
+        removeLink(selection);
+        setEditing(null);
+    }
+
+    function cancel() {
+        if (editing) restore(editing.selection);
+        setEditing(null);
+    }
+
+    function format(mark: Mark) {
+        const selection = textSelection(container.current);
+        if (selection) toggleMark(mark, selection);
+    }
+
+    const rect = editing ? editing.selection.range.getBoundingClientRect() : shown?.rect;
+    if (!rect || (!editing && !shown)) return null;
+
+    const above = rect.top > 64;
+    const style = {
+        top: above ? rect.top - 8 : rect.bottom + 8,
+        left: rect.left + rect.width / 2,
+        transform: `translate(-50%, ${above ? '-100%' : '0'})`,
+    };
+
+    // A portal: the editor sits inside the page's form, and the toolbar must not be part of it.
+    return createPortal(
+        <div
+            role="toolbar"
+            aria-label="Text formatting"
+            style={style}
+            className="fixed z-30 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-md"
+            onMouseDown={(event) => {
+                if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+            }}
+        >
+            {editing ? (
+                <div className="flex items-center gap-1">
+                    <label className="sr-only" htmlFor="format-link">
+                        Link address
+                    </label>
+                    <div>
+                        <input
+                            id="format-link"
+                            autoFocus
+                            value={editing.value}
+                            onChange={(event) => setEditing({ ...editing, value: event.target.value, error: null })}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                    event.preventDefault();
+                                    applyLink();
+                                } else if (event.key === 'Escape') {
+                                    event.preventDefault();
+                                    cancel();
+                                }
+                            }}
+                            placeholder="https://example.com or /about"
+                            aria-invalid={editing.error !== null}
+                            aria-describedby={editing.error ? 'format-link-error' : undefined}
+                            className="w-72 rounded-md border border-line bg-transparent px-2 py-1 text-sm text-fg placeholder:text-fg-muted focus:border-accent focus:outline-none"
+                        />
+                        {editing.error && (
+                            <p id="format-link-error" className="mt-1 max-w-72 px-1 text-xs text-danger">
+                                {editing.error}
+                            </p>
+                        )}
+                    </div>
+                    <ToolbarButton title="Apply link" onClick={applyLink}>
+                        <Link className="size-4" aria-hidden />
+                    </ToolbarButton>
+                    {linkAt(editing.selection) && (
+                        <ToolbarButton title="Remove link" onClick={unlink}>
+                            <Unlink className="size-4" aria-hidden />
+                        </ToolbarButton>
+                    )}
+                </div>
+            ) : (
+                shown && (
+                    <>
+                        {shown.selected &&
+                            marks.map(({ mark, title, shortcut, icon }) => (
+                                <ToolbarButton
+                                    key={mark}
+                                    title={`${title} (${shortcutLabel(shortcut)})`}
+                                    pressed={shown.marks[mark]}
+                                    onClick={() => format(mark)}
+                                >
+                                    {icon}
+                                </ToolbarButton>
+                            ))}
+                        {shown.link && (
+                            <span className="max-w-56 truncate px-2 text-xs text-fg-secondary" title={shown.link}>
+                                {shown.link}
+                            </span>
+                        )}
+                        <ToolbarButton
+                            title={`${shown.link ? 'Edit link' : 'Link'} (${shortcutLabel('K')})`}
+                            pressed={shown.link !== null}
+                            onClick={startLink}
+                        >
+                            <Link className="size-4" aria-hidden />
+                        </ToolbarButton>
+                        {shown.link && (
+                            <ToolbarButton title="Remove link" onClick={unlink}>
+                                <Unlink className="size-4" aria-hidden />
+                            </ToolbarButton>
+                        )}
+                    </>
+                )
+            )}
+        </div>,
+        document.body,
+    );
+}
+
+function ToolbarButton({
+    title,
+    pressed,
+    onClick,
+    children,
+}: {
+    title: string;
+    pressed?: boolean;
+    onClick: () => void;
+    children: ReactNode;
+}) {
+    return (
+        <button
+            type="button"
+            title={title}
+            aria-label={title}
+            aria-pressed={pressed}
+            onClick={onClick}
+            className={`rounded-md p-1.5 ${pressed ? 'bg-accent/15 text-accent-fg' : 'text-fg-secondary hover:bg-elevated hover:text-fg'}`}
+        >
+            {children}
+        </button>
+    );
+}
+
+function shortcutLabel(key: string) {
+    return /Mac|iPhone|iPad/.test(navigator.platform) ? `⌘${key}` : `Ctrl+${key}`;
+}
