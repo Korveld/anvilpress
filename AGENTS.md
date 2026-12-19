@@ -25,6 +25,8 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
+- Frontend unit tests: `npm test` (Vitest through `vp test`, jsdom; `resources/js/**/*.test.ts`, next to the code they test)
+- Browser scenarios: `npm run test:browser` (Playwright, `tests/browser/*.spec.ts`; starts the app itself on port 8001 with a database of its own, `anvilpress_browser`, rebuilt and seeded each run — build the assets first with `npm run build` unless `npm run dev` is running)
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 - Regenerate admin icons: `npm run icons`
 

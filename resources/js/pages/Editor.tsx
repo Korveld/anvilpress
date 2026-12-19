@@ -1,7 +1,7 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, Check, Columns2, Copy, ExternalLink, Eye, ImagePlus, PenLine, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
 
 import { BlockEditor } from '@/blocks/BlockEditor';
 import { documentText } from '@/blocks/document';
@@ -124,11 +124,17 @@ function EntryEditor({
     const trashed = post?.deleted_at != null;
     const noun = nouns[kind];
 
-    form.transform(({ title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id }) =>
-        kind === 'post'
+    // The document as the block editor last reported it: the form's own copy only updates with its next render, and
+    // Cmd+S right after a keystroke can come first.
+    const latestContent = useRef(form.data.content);
+
+    form.transform(({ title, slug, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id }) => {
+        const content = latestContent.current;
+
+        return kind === 'post'
             ? { title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id }
-            : { title, slug, content, parent_id },
-    );
+            : { title, slug, content, parent_id };
+    });
 
     /** A block asking for a file (an image, or any file to link to): the picker answers, closing it answers nothing. */
     const media = useMemo(() => {
@@ -197,6 +203,7 @@ function EntryEditor({
                                 form={form}
                                 mode={mode}
                                 previewUrl={urls.preview}
+                                latestContent={latestContent}
                                 conversionUrl={urls.block_conversions}
                             />
                         </fieldset>
@@ -410,6 +417,7 @@ function Document({
     mode,
     previewUrl,
     conversionUrl,
+    latestContent,
 }: {
     kind: Kind;
     post: Entry | null;
@@ -418,6 +426,7 @@ function Document({
     mode: Mode;
     previewUrl: string;
     conversionUrl: string;
+    latestContent: RefObject<BlockDocument>;
 }) {
     const preview = usePreview(form.data.content, previewUrl, mode !== 'write');
     const words = useMemo(() => documentText(form.data.content).split(' ').filter(Boolean).length, [form.data.content]);
@@ -453,6 +462,7 @@ function Document({
                             conversionUrl={conversionUrl}
                             value={form.data.content}
                             onChange={(content) => {
+                                latestContent.current = content;
                                 form.setData('content', content);
                                 // Its block number may no longer point at the same block.
                                 if (form.errors.content) form.clearErrors('content');

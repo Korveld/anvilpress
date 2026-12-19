@@ -25,6 +25,11 @@ export default defineConfig(({ isSsrBuild }) => ({
         react(),
         tailwindcss(),
     ]),
+    // Unit tests sit next to the code they test; the browser scenarios (`tests/browser`) run with Playwright.
+    test: {
+        include: ['resources/js/**/*.test.ts'],
+        environment: 'jsdom',
+    },
     ssr: isSsrBuild ? { noExternal: true } : undefined,
     server: {
         host: 'localhost',

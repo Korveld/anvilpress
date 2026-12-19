@@ -79,7 +79,8 @@ export function BlockEditor({
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
-    useEffect(() => {
+    // In a layout effect, so a keystroke's change reaches the page before the next key (Cmd+S) is handled.
+    useLayoutEffect(() => {
         if (blocks === reported.current) return;
 
         reported.current = blocks;

@@ -80,8 +80,73 @@ jobs:
             - name: Lint and format
               run: npm run check
 
+            - name: Unit tests
+              run: npm test
+
             - name: Build assets
               run: npm run build
+
+    browser:
+        name: Browser
+        if: github.event_name != 'schedule'
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_USER: anvilpress
+                    POSTGRES_PASSWORD: anvilpress
+                    POSTGRES_DB: anvilpress
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U anvilpress -d anvilpress"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            APP_ENV: local
+            # scripts/browser-tests-server.mjs creates, migrates and seeds this database, and serves on port 8001.
+            BROWSER_TESTS_DATABASE_URL: postgres://anvilpress:anvilpress@127.0.0.1:5432/anvilpress_browser
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: actions-rust-lang/setup-rust-toolchain@v1
+              with:
+                  rustflags: ''
+                  cache-on-failure: true
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Build assets
+              run: npm run build
+
+            # Also compiles the server, so Playwright's web server starts within its timeout.
+            - name: Generate an app key
+              run: echo "APP_KEY=$(cargo run --quiet -- key:generate --show)" >> "$GITHUB_ENV"
+
+            - name: Install Chromium
+              run: npx playwright install --with-deps chromium
+
+            - name: Browser tests
+              run: npm run test:browser
+
+            - name: Keep the traces of failed scenarios
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: playwright-traces
+                  path: test-results/
+                  retention-days: 7
 
     audit:
         name: Audit
