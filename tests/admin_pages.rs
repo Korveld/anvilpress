@@ -1,4 +1,5 @@
 use app::models::{Page, Status, User};
+use app::support::blocks;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
@@ -183,17 +184,15 @@ async fn a_page_cannot_be_offered_as_its_own_parent(app: Application) -> laravel
 async fn editors_create_pages_under_a_parent(app: Application) -> laravel::Result<()> {
     let editor = User::factory().editor().create().await?;
     let company = page_titled("Company", None).await?;
-    let company_id = company.id.to_string();
-
     let response = app
         .post("/admin/pages")
         .acting_as(&editor)
-        .form([
-            ("title", "Our Team"),
-            ("slug", ""),
-            ("content", "Who we are."),
-            ("parent_id", company_id.as_str()),
-        ])
+        .json(json!({
+            "title": "Our Team",
+            "slug": "",
+            "content": { "version": 1, "blocks": [{ "type": "paragraph", "data": { "text": "Who we are." } }] },
+            "parent_id": company.id,
+        }))
         .await;
 
     let page = Page::query().filter(Page::slug.eq("our-team")).first_or_fail().await?;
@@ -204,7 +203,7 @@ async fn editors_create_pages_under_a_parent(app: Application) -> laravel::Resul
     assert_eq!(page.parent_id, Some(company.id));
     assert_eq!(page.author_id, editor.id);
     assert_eq!(page.status, Status::Draft);
-    assert_eq!(page.content, "Who we are.");
+    assert_eq!(page.content, blocks::from_markdown("Who we are."));
 
     Ok(())
 }

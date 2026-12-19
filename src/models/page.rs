@@ -4,6 +4,7 @@ use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, mod
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::{Status, User};
+use crate::support::blocks::{self, Document};
 
 #[model]
 pub struct Page {
@@ -13,7 +14,7 @@ pub struct Page {
     pub title: String,
     pub slug: String,
     #[default]
-    pub content: String,
+    pub content: Document,
     #[default]
     pub status: Status,
     pub published_at: Option<Timestamp>,
@@ -107,7 +108,7 @@ impl PageFactory {
             author: User::factory(),
             title: fake.words(2),
             slug: fake.unique().slug(),
-            content: fake.paragraphs(3),
+            content: blocks::from_markdown(&fake.paragraphs(3)),
         })
     }
 

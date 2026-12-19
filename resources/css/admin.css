@@ -94,6 +94,9 @@
         & h3 {
             @apply text-lg font-semibold;
         }
+        & h4 {
+            @apply font-semibold;
+        }
         & a {
             @apply font-medium text-accent-fg underline underline-offset-4;
         }
@@ -105,6 +108,12 @@
         }
         & blockquote {
             @apply border-l-2 border-line-strong pl-4 text-fg-secondary;
+        }
+        & blockquote cite {
+            @apply mt-2 block text-sm not-italic text-fg-muted;
+        }
+        & figcaption {
+            @apply mt-2 text-center text-sm text-fg-muted;
         }
         & code {
             @apply rounded bg-elevated px-1 py-0.5 font-mono text-sm;

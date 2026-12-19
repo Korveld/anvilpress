@@ -3,6 +3,11 @@ import { ArrowLeft, Check, Columns2, Copy, ExternalLink, Eye, ImagePlus, PenLine
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 
+import { BlockEditor } from '@/blocks/BlockEditor';
+import type { BlockEditorHandle } from '@/blocks/BlockEditor';
+import { documentText } from '@/blocks/document';
+import type { Block, Document as BlockDocument } from '@/blocks/types';
+import { VERSION } from '@/blocks/types';
 import { Logo } from '@/components/Logo';
 import { MediaPicker } from '@/components/MediaPicker';
 import type { FileEntry } from '@/components/MediaPicker';
@@ -21,7 +26,7 @@ interface Entry {
     id: number;
     title: string;
     slug: string;
-    content: string;
+    content: BlockDocument;
     status: Status;
     published_at: string | null;
     deleted_at: string | null;
@@ -96,7 +101,7 @@ function EntryEditor({
     const form = useForm<FormData>({
         title: post?.title ?? '',
         slug: post?.slug ?? '',
-        content: post?.content ?? '',
+        content: post?.content ?? { version: VERSION, blocks: [] },
         excerpt: post?.excerpt ?? '',
         category_ids: post?.category_ids ?? [],
         tag_ids: post?.tag_ids ?? [],
@@ -107,7 +112,7 @@ function EntryEditor({
     const [mode, setMode] = useState<Mode>('write');
     const [picker, setPicker] = useState<'insert' | 'featured' | null>(null);
     const [featured, setFeatured] = useState<FileEntry | null>(post?.featured_media ?? null);
-    const content = useRef<HTMLTextAreaElement>(null);
+    const blockEditor = useRef<BlockEditorHandle>(null);
     const trashed = post?.deleted_at != null;
     const noun = nouns[kind];
 
@@ -117,25 +122,17 @@ function EntryEditor({
             : { title, slug, content, parent_id },
     );
 
-    /** Puts the chosen file into the text where the cursor was, as an image or, for a PDF, a link... */
+    /** Adds the chosen file after the block being edited: an image block, or a link to a PDF in a new paragraph. */
     function insertMedia(file: FileEntry, alt: string) {
-        const markdown = file.is_image
-            ? `![${alt.replace(/[[\]]/g, '')}](${file.src})`
-            : `[${file.filename}](${file.src})`;
-        const textarea = content.current;
-        const text = form.data.content;
-        const start = textarea?.selectionStart ?? text.length;
-        const end = textarea?.selectionEnd ?? text.length;
-        const before = text.slice(0, start);
-        const block = `${before && !before.endsWith('\n') ? '\n\n' : ''}${markdown}\n`;
+        const link = document.createElement('a');
+        link.href = file.src;
+        link.textContent = file.filename;
+        const block: Block = file.is_image
+            ? { type: 'image', data: { media_id: file.id, url: file.src, alt, caption: '' } }
+            : { type: 'paragraph', data: { text: link.outerHTML } };
 
-        form.setData('content', before + block + text.slice(end));
+        blockEditor.current?.insert([block]);
         setPicker(null);
-
-        requestAnimationFrame(() => {
-            textarea?.focus();
-            textarea?.setSelectionRange(start + block.length, start + block.length);
-        });
     }
 
     function chooseFeatured(file: FileEntry | null) {
@@ -188,7 +185,7 @@ function EntryEditor({
                                 form={form}
                                 mode={mode}
                                 previewUrl={urls.preview}
-                                contentRef={content}
+                                blockEditor={blockEditor}
                                 onAddMedia={() => setPicker('insert')}
                             />
                         </fieldset>
@@ -231,7 +228,7 @@ function EntryEditor({
 interface FormData {
     title: string;
     slug: string;
-    content: string;
+    content: BlockDocument;
     excerpt: string;
     category_ids: number[];
     tag_ids: number[];
@@ -398,7 +395,7 @@ function Document({
     form,
     mode,
     previewUrl,
-    contentRef,
+    blockEditor,
     onAddMedia,
 }: {
     kind: Kind;
@@ -407,11 +404,12 @@ function Document({
     form: Form;
     mode: Mode;
     previewUrl: string;
-    contentRef: RefObject<HTMLTextAreaElement | null>;
+    blockEditor: RefObject<BlockEditorHandle | null>;
     onAddMedia: () => void;
 }) {
     const preview = usePreview(form.data.content, previewUrl, mode !== 'write');
-    const minutes = Math.max(1, Math.round(form.data.content.split(/\s+/).filter(Boolean).length / 200));
+    const words = useMemo(() => documentText(form.data.content).split(' ').filter(Boolean).length, [form.data.content]);
+    const minutes = Math.max(1, Math.round(words / 200));
     const updatedAgo = useRelativeTime(post?.updated_at ?? null);
 
     return (
@@ -447,16 +445,10 @@ function Document({
             <div className={`mt-8 ${mode === 'split' ? 'grid gap-8 lg:grid-cols-2' : ''}`}>
                 {mode !== 'preview' && (
                     <div>
-                        <label htmlFor="post-content" className="sr-only">
-                            Content
-                        </label>
-                        <textarea
-                            id="post-content"
-                            ref={contentRef}
+                        <BlockEditor
+                            ref={blockEditor}
                             value={form.data.content}
-                            onChange={(event) => form.setData('content', event.target.value)}
-                            placeholder="Write in Markdown…"
-                            className="field-sizing-content min-h-96 w-full resize-none bg-transparent font-mono text-sm leading-relaxed text-fg placeholder:text-fg-muted focus:outline-none"
+                            onChange={(content) => form.setData('content', content)}
                         />
                         <FieldError message={form.errors.content} />
                     </div>
@@ -840,7 +832,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /** Renders the Markdown on the server, debounced, whenever the preview is visible... */
-function usePreview(content: string, url: string, enabled: boolean) {
+function usePreview(content: BlockDocument, url: string, enabled: boolean) {
     const [html, setHtml] = useState<string | null>(null);
     const [failed, setFailed] = useState(false);
     const latest = useRef(0);
@@ -947,14 +939,8 @@ function useSiteTimezone() {
 }
 
 /** A rough plain-text version for the search preview; the site builds the real one on the server... */
-function summary(excerpt: string, content: string) {
-    const text = (excerpt.trim() || content)
-        .replace(/<[^>]*>/g, ' ')
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-        .replace(/[*_`#>~|]/g, '')
-        .split(/\s+/)
-        .filter(Boolean)
-        .join(' ');
+function summary(excerpt: string, content: BlockDocument) {
+    const text = excerpt.trim().split(/\s+/).filter(Boolean).join(' ') || documentText(content);
 
     return text.length > 160 ? `${text.slice(0, 160).trimEnd()}…` : text || 'The start of the text appears here.';
 }

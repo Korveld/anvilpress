@@ -1,4 +1,5 @@
 use app::models::{Post, Status, User};
+use app::support::blocks::Document;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -15,7 +16,7 @@ async fn new_posts_are_drafts(_app: Application) -> laravel::Result<()> {
     .await?;
 
     assert_eq!(post.status, Status::Draft);
-    assert_eq!(post.content, "");
+    assert_eq!(post.content, Document::default());
     assert_eq!(post.published_at, None);
 
     Ok(())

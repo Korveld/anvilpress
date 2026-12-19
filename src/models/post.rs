@@ -6,6 +6,7 @@ use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
 use crate::models::{Category, Media, Tag, User};
+use crate::support::blocks::{self, Document};
 use crate::support::markdown;
 
 #[model]
@@ -15,7 +16,7 @@ pub struct Post {
     pub title: String,
     pub slug: String,
     #[default]
-    pub content: String,
+    pub content: Document,
     #[default]
     pub excerpt: String,
     #[default]
@@ -66,12 +67,11 @@ impl Post {
 
     /// The excerpt, or the start of the content when there is none, as plain text for meta descriptions and lists...
     pub fn summary(&self) -> String {
-        let source = if self.excerpt.trim().is_empty() {
-            &self.content
+        let text = if self.excerpt.trim().is_empty() {
+            blocks::to_plain_text(&self.content)
         } else {
-            &self.excerpt
+            markdown::to_plain_text(&self.excerpt)
         };
-        let text = markdown::to_plain_text(source);
 
         match text.char_indices().nth(160) {
             Some((end, _)) => format!("{}…", text[..end].trim_end()),
@@ -124,7 +124,7 @@ impl PostFactory {
             author: User::factory(),
             title: fake.sentence(),
             slug: fake.unique().slug(),
-            content: fake.paragraphs(3),
+            content: blocks::from_markdown(&fake.paragraphs(3)),
         })
     }
 

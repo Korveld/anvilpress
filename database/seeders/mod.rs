@@ -3,6 +3,7 @@ use laravel::model::create;
 use laravel::time::ToSpan;
 
 use crate::models::{Category, Page, Post, Status, Tag, User};
+use crate::support::blocks;
 
 /// Demo content for local development; every account's password is `password`...
 #[seeder(default, without_events)]
@@ -48,7 +49,9 @@ pub async fn database() -> laravel::Result<()> {
         author: &admin,
         title: "Hello, AnvilPress",
         slug: "hello-anvilpress",
-        content: "AnvilPress is a WordPress-style CMS written in Rust.\n\nThis post was created by the database seeder.",
+        content: blocks::from_markdown(
+            "AnvilPress is a WordPress-style CMS written in Rust.\n\nThis post was created by the database seeder.",
+        ),
     })
     .await?;
     hello.categories().attach(&news).await?;
@@ -76,7 +79,7 @@ pub async fn database() -> laravel::Result<()> {
         author: &editor,
         title: "Coming soon",
         slug: "coming-soon",
-        content: "The scheduler publishes this post two minutes after seeding.",
+        content: blocks::from_markdown("The scheduler publishes this post two minutes after seeding."),
         status: Status::Scheduled,
         published_at: laravel::now() + 2.minutes(),
     })
