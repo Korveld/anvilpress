@@ -452,9 +452,13 @@ function Document({
                         <BlockEditor
                             conversionUrl={conversionUrl}
                             value={form.data.content}
-                            onChange={(content) => form.setData('content', content)}
+                            onChange={(content) => {
+                                form.setData('content', content);
+                                // Its block number may no longer point at the same block.
+                                if (form.errors.content) form.clearErrors('content');
+                            }}
+                            error={form.errors.content}
                         />
-                        <FieldError message={form.errors.content} />
                     </div>
                 )}
                 {mode !== 'write' && (

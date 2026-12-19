@@ -49,11 +49,14 @@ export function BlockEditor({
     value,
     onChange,
     conversionUrl,
+    error,
 }: {
     value: Document;
     onChange: (document: Document) => void;
     /** Where pasted Markdown is turned into blocks. */
     conversionUrl: string;
+    /** The server's complaint about the document, such as "Block 2: …", shown at the block it names. */
+    error?: string;
 }) {
     const [history, record] = useReducer(reduceHistory, value, (document) => startHistory(editorBlocks(document)));
     const blocks = history.blocks;
@@ -210,6 +213,7 @@ export function BlockEditor({
         }
         focus(made.id, 'start');
         setMenu(null);
+        setAnnouncement(`${item.title} block added.`);
     }
 
     const control: MenuControl = { items, active, setActive, choose: chooseItem, close: closeMenu };
@@ -357,7 +361,24 @@ export function BlockEditor({
         const switched = { ...block, type: definition.type, data } as EditorBlock;
         dispatch({ type: 'replace', id: block.id, blocks: [switched] });
         focus(block.id, 'end');
+        setAnnouncement(`Turned into ${variant.title}.`);
     }
+
+    // "Block 2: …" belongs to the second block; any other complaint to the document as a whole.
+    const blockError = /^Block (\d+): (.+)$/s.exec(error ?? '');
+    const errorIndex = blockError ? Number(blockError[1]) - 1 : -1;
+    const errorBlock = blocks[errorIndex];
+    const errorText = blockError ? blockError[2] : error;
+
+    // A failed save takes the caret to the block it failed on.
+    const errorBlockId = errorBlock?.id;
+    useEffect(() => {
+        if (!errorBlockId) return;
+        enter(errorBlockId, 'start');
+        container.current?.querySelector(`[data-block="${errorBlockId}"]`)?.scrollIntoView({ block: 'center' });
+        // Only when a new error arrives, not on every edit.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [error]);
 
     function titleOf(block: EditorBlock) {
         return blockDefinition(block.type)?.title ?? block.type;
@@ -522,7 +543,10 @@ export function BlockEditor({
                         <div
                             key={block.id}
                             data-block={block.id}
-                            className="group relative"
+                            role="group"
+                            aria-label={`${titleOf(block)} block`}
+                            aria-describedby={block === errorBlock ? `block-error-${block.id}` : undefined}
+                            className={`group relative before:pointer-events-none before:absolute before:inset-y-0 before:-left-3 before:w-0.5 before:rounded-full focus-within:before:bg-accent/60 ${block === errorBlock ? 'before:bg-danger' : ''}`}
                             onFocus={() => {
                                 if (menu?.kind === 'slash' && menu.blockId !== block.id) setMenu(null);
                             }}
@@ -568,9 +592,19 @@ export function BlockEditor({
                                     </p>
                                 </BlockFrame>
                             )}
+                            {block === errorBlock && (
+                                <p id={`block-error-${block.id}`} role="alert" className="mt-1 text-sm text-danger">
+                                    {errorText}
+                                </p>
+                            )}
                         </div>
                     );
                 })}
+                {errorText && !errorBlock && (
+                    <p role="alert" className="text-sm text-danger">
+                        {errorText}
+                    </p>
+                )}
                 {movesAt(blocks.length) && (
                     <div className="relative h-0">
                         <DropLine />

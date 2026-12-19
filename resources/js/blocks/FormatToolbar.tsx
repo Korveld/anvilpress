@@ -1,6 +1,6 @@
 import { Bold, Code, FolderOpen, Italic, Link, Unlink } from 'lucide-react';
 import { createContext, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { ReactNode, Ref, RefObject } from 'react';
+import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { isMarkActive, linkAddress, linkAt, removeLink, setLink, textSelection, toggleMark } from '@/blocks/format';
@@ -10,6 +10,8 @@ import { originalUrl, useMedia } from '@/blocks/media';
 export interface FormatToolbarHandle {
     /** Cmd/Ctrl+K: edit the link the selection is in, or link the selection. */
     editLink: () => void;
+    /** Alt+F10, as in Gutenberg and TinyMCE: moves focus onto the toolbar shown for the selection. */
+    focusToolbar: () => void;
 }
 
 /** Lets a text field's shortcuts reach the toolbar. */
@@ -90,7 +92,39 @@ export function FormatToolbar({
         });
     }
 
-    useImperativeHandle(ref, () => ({ editLink: startLink }));
+    const toolbar = useRef<HTMLDivElement>(null);
+    // Where the selection was when the keyboard moved onto the toolbar, to go back to with Escape.
+    const returnTo = useRef<TextSelection | null>(null);
+
+    useImperativeHandle(ref, () => ({
+        editLink: startLink,
+        focusToolbar() {
+            const selection = textSelection(container.current);
+            const first = toolbar.current?.querySelector<HTMLElement>('button, input');
+            if (!selection || !first) return;
+
+            returnTo.current = { root: selection.root, range: selection.range.cloneRange() };
+            first.focus();
+        },
+    }));
+
+    /** Arrow keys move between the toolbar's buttons; Escape goes back to the text. */
+    function onToolbarKey(event: KeyboardEvent<HTMLDivElement>) {
+        if (event.target instanceof HTMLInputElement) return;
+
+        const buttons = Array.from(toolbar.current?.querySelectorAll<HTMLElement>('button') ?? []);
+        const index = buttons.indexOf(document.activeElement as HTMLElement);
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+
+        if (step !== 0 && index >= 0) {
+            event.preventDefault();
+            buttons[(index + step + buttons.length) % buttons.length]?.focus();
+        } else if (event.key === 'Escape' && returnTo.current) {
+            event.preventDefault();
+            restore(returnTo.current);
+            returnTo.current = null;
+        }
+    }
 
     /** Puts the saved selection back in its field, where the toolbar's own field took the focus from it. */
     function restore(selection: TextSelection) {
@@ -161,8 +195,11 @@ export function FormatToolbar({
     // A portal: the editor sits inside the page's form, and the toolbar must not be part of it.
     return createPortal(
         <div
+            ref={toolbar}
             role="toolbar"
             aria-label="Text formatting"
+            aria-orientation="horizontal"
+            onKeyDown={onToolbarKey}
             style={style}
             className="fixed z-30 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-md"
             onMouseDown={(event) => {

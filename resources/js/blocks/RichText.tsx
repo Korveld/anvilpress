@@ -97,6 +97,12 @@ export function RichText({
         if (!node || event.nativeEvent.isComposing) return;
         if (onKey?.(event, node)) return;
 
+        if (event.altKey && event.key === 'F10') {
+            event.preventDefault();
+            formatToolbar?.current?.focusToolbar();
+            return;
+        }
+
         if (event.metaKey || event.ctrlKey) {
             const key = event.key.toLowerCase();
             const mark = shortcuts[key];
@@ -163,6 +169,7 @@ export function RichText({
             aria-label={label}
             {...aria}
             data-placeholder={placeholder}
+            aria-placeholder={placeholder}
             data-rich-text=""
             onInput={onInput}
             onKeyDown={onKeyDown}

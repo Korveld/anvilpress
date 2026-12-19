@@ -113,6 +113,9 @@ export function BlockMenu({
                     className="mb-1 w-full rounded-md border border-line bg-transparent px-2 py-1.5 text-sm text-fg placeholder:text-fg-muted focus:border-accent focus:outline-none"
                 />
             )}
+            <div role="status" className="sr-only">
+                {items.length === 1 ? '1 block found.' : `${items.length} blocks found.`}
+            </div>
             <div ref={list} id={MENU_ID} role="listbox" aria-label="Blocks" className="max-h-72 overflow-y-auto">
                 {items.length === 0 && <p className="px-2 py-1.5 text-sm text-fg-muted">No blocks match.</p>}
                 {items.map((item, index) => {
