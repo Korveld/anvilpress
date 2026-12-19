@@ -48,6 +48,9 @@ export interface Image {
     url: string;
     alt?: string;
     caption?: Inline;
+    /** The library file's own size in pixels; a medium copy exists only for images larger than 1024 px. */
+    width?: number | null;
+    height?: number | null;
 }
 
 /** Markdown that has no block of its own (tables, raw HTML), kept from posts written before blocks. */

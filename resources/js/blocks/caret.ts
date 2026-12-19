@@ -1,3 +1,6 @@
+/** Where the caret goes in a block: its start, its end, or after this many characters of its text. */
+export type CaretTarget = 'start' | 'end' | number;
+
 /** The selection, if it is inside `element`. */
 function rangeIn(element: HTMLElement): Range | null {
     const selection = window.getSelection();
@@ -53,7 +56,7 @@ export function textLength(html: string) {
 }
 
 /** Focuses `element` and puts the caret at its start, its end or after `at` characters. */
-export function placeCaret(element: HTMLElement, at: 'start' | 'end' | number) {
+export function placeCaret(element: HTMLElement, at: CaretTarget) {
     element.focus({ preventScroll: false });
 
     const selection = window.getSelection();
@@ -82,4 +85,17 @@ export function placeCaret(element: HTMLElement, at: 'start' | 'end' | number) {
 
     selection.removeAllRanges();
     selection.addRange(range);
+}
+
+/** Moves focus into any block's element: a caret for text, the selection's end for a field, focus otherwise. */
+export function focusElement(element: HTMLElement, at: CaretTarget) {
+    if (element.isContentEditable) {
+        placeCaret(element, at);
+    } else if (element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement) {
+        element.focus();
+        const position = at === 'start' ? 0 : at === 'end' ? element.value.length : at;
+        element.setSelectionRange(position, position);
+    } else {
+        element.focus();
+    }
 }

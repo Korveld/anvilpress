@@ -50,3 +50,11 @@ function rename(element: Element, name: string) {
 
     return renamedElement;
 }
+
+/** The text of inline HTML, with line breaks as newlines, for blocks of plain text such as code. */
+export function inlineToPlain(html: Inline): string {
+    const template = document.createElement('template');
+    template.innerHTML = html.replace(/<br\s*\/?>/g, '\n');
+
+    return template.content.textContent ?? '';
+}

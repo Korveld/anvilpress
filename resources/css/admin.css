@@ -125,7 +125,7 @@
             @apply bg-transparent p-0;
         }
         & img {
-            @apply max-w-full rounded-lg;
+            @apply h-auto max-w-full rounded-lg;
         }
         & hr {
             @apply border-line;

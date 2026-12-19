@@ -6,6 +6,8 @@ import type { FormEvent, ReactNode, RefObject } from 'react';
 import { BlockEditor } from '@/blocks/BlockEditor';
 import type { BlockEditorHandle } from '@/blocks/BlockEditor';
 import { documentText } from '@/blocks/document';
+import { MediaContext, imageFromFile } from '@/blocks/media';
+import type { ChosenImage } from '@/blocks/media';
 import type { Block, Document as BlockDocument } from '@/blocks/types';
 import { VERSION } from '@/blocks/types';
 import { Logo } from '@/components/Logo';
@@ -76,6 +78,12 @@ interface Props {
 
 type Mode = 'write' | 'split' | 'preview';
 
+const pickerTitles = {
+    insert: { title: 'Add media', confirm: 'Insert' },
+    featured: { title: 'Choose a featured image', confirm: 'Set featured image' },
+    block: { title: 'Choose an image', confirm: 'Use image' },
+};
+
 const nouns: Record<Kind, { one: string; many: string }> = {
     post: { one: 'post', many: 'Posts' },
     page: { one: 'page', many: 'Pages' },
@@ -110,7 +118,8 @@ function EntryEditor({
         parent_id: post?.parent_id ?? null,
     });
     const [mode, setMode] = useState<Mode>('write');
-    const [picker, setPicker] = useState<'insert' | 'featured' | null>(null);
+    const [picker, setPicker] = useState<'insert' | 'featured' | 'block' | null>(null);
+    const blockChoice = useRef<((chosen: ChosenImage | null) => void) | null>(null);
     const [featured, setFeatured] = useState<FileEntry | null>(post?.featured_media ?? null);
     const blockEditor = useRef<BlockEditorHandle>(null);
     const trashed = post?.deleted_at != null;
@@ -128,10 +137,28 @@ function EntryEditor({
         link.href = file.src;
         link.textContent = file.filename;
         const block: Block = file.is_image
-            ? { type: 'image', data: { media_id: file.id, url: file.src, alt, caption: '' } }
+            ? { type: 'image', data: imageFromFile(file, alt) }
             : { type: 'paragraph', data: { text: link.outerHTML } };
 
         blockEditor.current?.insert([block]);
+        setPicker(null);
+    }
+
+    /** An image block asking for its file: the picker answers it, and closing the picker answers nothing. */
+    const media = useMemo(
+        () => ({
+            chooseImage: () =>
+                new Promise<ChosenImage | null>((resolve) => {
+                    blockChoice.current = resolve;
+                    setPicker('block');
+                }),
+        }),
+        [],
+    );
+
+    function closePicker(chosen: ChosenImage | null = null) {
+        blockChoice.current?.(chosen);
+        blockChoice.current = null;
         setPicker(null);
     }
 
@@ -159,7 +186,7 @@ function EntryEditor({
     useLeaveWarning(form.isDirty);
 
     return (
-        <>
+        <MediaContext.Provider value={media}>
             <Head title={post ? `Edit: ${post.title}` : `New ${noun.one}`} />
 
             <form onSubmit={save} className="flex h-screen flex-col">
@@ -214,14 +241,18 @@ function EntryEditor({
             <MediaPicker
                 url={urls.media_library}
                 open={picker !== null}
-                title={picker === 'featured' ? 'Choose a featured image' : 'Add media'}
-                confirmLabel={picker === 'featured' ? 'Set featured image' : 'Insert'}
-                imagesOnly={picker === 'featured'}
-                askAlt={picker === 'insert'}
-                onChoose={(file, alt) => (picker === 'featured' ? chooseFeatured(file) : insertMedia(file, alt))}
-                onClose={() => setPicker(null)}
+                title={pickerTitles[picker ?? 'insert'].title}
+                confirmLabel={pickerTitles[picker ?? 'insert'].confirm}
+                imagesOnly={picker !== 'insert'}
+                askAlt={picker !== 'featured'}
+                onChoose={(file, alt) => {
+                    if (picker === 'featured') chooseFeatured(file);
+                    else if (picker === 'block') closePicker({ file, alt });
+                    else insertMedia(file, alt);
+                }}
+                onClose={() => closePicker()}
             />
-        </>
+        </MediaContext.Provider>
     );
 }
 

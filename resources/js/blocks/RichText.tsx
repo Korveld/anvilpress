@@ -19,6 +19,8 @@ export interface RichTextProps {
     onSplit?: (before: Inline, after: Inline) => void;
     /** Backspace with the caret at the very start. */
     onMergeBackward?: () => void;
+    /** Sees each key first; returning `true` means the block handled it, such as Tab in a list. */
+    onKey?: (event: KeyboardEvent<HTMLElement>, element: HTMLElement) => boolean;
 }
 
 /**
@@ -35,6 +37,7 @@ export function RichText({
     editable,
     onSplit,
     onMergeBackward,
+    onKey,
 }: RichTextProps) {
     const element = useRef<HTMLElement | null>(null);
     const shown = useRef(value);
@@ -68,6 +71,7 @@ export function RichText({
     function onKeyDown(event: KeyboardEvent<HTMLElement>) {
         const node = element.current;
         if (!node || event.nativeEvent.isComposing) return;
+        if (onKey?.(event, node)) return;
 
         if (event.key === 'Enter' && event.shiftKey) {
             event.preventDefault();

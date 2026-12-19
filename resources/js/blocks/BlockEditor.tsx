@@ -1,20 +1,24 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent, ReactNode, Ref } from 'react';
+import type { FocusEvent, Ref } from 'react';
 
 import '@/blocks/library';
-import { placeCaret, textLength } from '@/blocks/caret';
+import { focusElement, textLength } from '@/blocks/caret';
+import type { CaretTarget } from '@/blocks/caret';
 import { editorBlocks, makeBlock, reduce, toDocument, withId } from '@/blocks/document';
 import type { EditorBlock } from '@/blocks/document';
+import { BlockFrame } from '@/blocks/library/BlockFrame';
 import { blockDefinition, blockDefinitions } from '@/blocks/registry';
-import type { BlockDefinition, BlockVariant } from '@/blocks/registry';
-import type { Block, BlockData, Document, Inline, ListItem } from '@/blocks/types';
+import type { BlockDefinition, BlockEditProps, BlockVariant } from '@/blocks/registry';
+import type { Block, BlockData, Document, Inline } from '@/blocks/types';
 
 export interface BlockEditorHandle {
     /** Puts blocks after the block being edited (in place of it, if it is an empty paragraph), or at the end. */
     insert: (blocks: Block[]) => void;
 }
 
-type CaretTarget = 'start' | 'end' | number;
+type AnyData = BlockData[Block['type']];
+type Choice = { definition: BlockDefinition; variant: BlockVariant<AnyData> };
+type Actions = Omit<BlockEditProps<AnyData>, 'data' | 'setData' | 'editable'>;
 
 /**
  * The content of a post or page as a list of blocks, each with its own small editor. The document is kept here and
@@ -53,11 +57,7 @@ export function BlockEditor({
         if (!target || !element) return;
 
         pendingFocus.current = null;
-        if (element.isContentEditable) {
-            placeCaret(element, target.at);
-        } else {
-            element.focus();
-        }
+        focusElement(element, target.at);
     });
 
     const focus = (id: string, at: CaretTarget) => {
@@ -97,65 +97,88 @@ export function BlockEditor({
         },
     }));
 
-    function split(block: EditorBlock, before: Inline, after: Inline) {
-        const text = blockDefinition(block.type)?.text;
-        if (!text) return;
+    function actions(block: EditorBlock, index: number): Actions {
+        return {
+            onSplit(before: Inline, after: Inline) {
+                const text = blockDefinition(block.type)?.text;
+                if (!text) return;
 
-        const next = makeBlock('paragraph', { text: after });
-        const kept = { ...block, data: text.set(block.data as never, before) } as EditorBlock;
+                const next = makeBlock('paragraph', { text: after });
+                const kept = { ...block, data: text.set(block.data as never, before) } as EditorBlock;
+                dispatch({ type: 'replace', id: block.id, blocks: [kept, next] });
+                focus(next.id, 'start');
+            },
+            onMergeBackward() {
+                const previous = blocks[index - 1];
+                if (!previous) return;
 
-        dispatch({ type: 'replace', id: block.id, blocks: [kept, next] });
-        focus(next.id, 'start');
+                const text = blockDefinition(block.type)?.text?.get(block.data as never) ?? '';
+                const previousDefinition = blockDefinition(previous.type);
+                const target = previousDefinition?.mergeTarget ?? previousDefinition?.text;
+
+                if (target) {
+                    const start = target.get(previous.data as never);
+                    dispatch({
+                        type: 'update',
+                        id: previous.id,
+                        data: target.set(previous.data as never, start + text),
+                    });
+                    dispatch({ type: 'remove', id: block.id });
+                    focus(previous.id, textLength(start));
+                } else {
+                    if (text === '') dispatch({ type: 'remove', id: block.id });
+                    focus(previous.id, 'end');
+                }
+            },
+            onReplace(replacement, at) {
+                const added = replacement.map(withId);
+                dispatch({ type: 'replace', id: block.id, blocks: added });
+                if (at && added[at.index]) focus(added[at.index].id, at.at);
+            },
+            onExit() {
+                const next = makeBlock('paragraph', { text: '' });
+                dispatch({ type: 'insert', after: block.id, blocks: [next] });
+                focus(next.id, 'start');
+            },
+            onRemove(direction) {
+                const before = blocks[index - 1];
+                const after = blocks[index + 1];
+                const neighbour = direction === 'backward' ? (before ?? after) : (after ?? before);
+
+                dispatch({ type: 'remove', id: block.id });
+                if (neighbour) focus(neighbour.id, neighbour === before ? 'end' : 'start');
+            },
+        };
     }
 
-    function mergeBackward(block: EditorBlock, index: number) {
-        const previous = blocks[index - 1];
-        if (!previous) return;
+    /** Text blocks turn into any block made from text; other blocks switch between their own kinds. */
+    function choicesFor(block: EditorBlock): Choice[] {
+        const definition = blockDefinition(block.type);
+        if (!definition) return [];
 
-        const text = blockDefinition(block.type)?.text?.get(block.data as never) ?? '';
-        const previousText = blockDefinition(previous.type)?.text;
-
-        if (previousText) {
-            const start = previousText.get(previous.data as never);
-            dispatch({ type: 'update', id: previous.id, data: previousText.set(previous.data as never, start + text) });
-            dispatch({ type: 'remove', id: block.id });
-            focus(previous.id, textLength(start));
-        } else {
-            if (text === '') dispatch({ type: 'remove', id: block.id });
-            focus(previous.id, 'end');
+        if (definition.text) {
+            return blockDefinitions().flatMap((candidate) =>
+                (candidate.variants ?? [])
+                    .filter((variant) => variant.fromText)
+                    .map((variant) => ({ definition: candidate, variant })),
+            );
         }
+
+        return (definition.variants ?? [])
+            .filter((variant) => variant.fromSame)
+            .map((variant) => ({ definition, variant }));
     }
 
-    function switchVariant(
-        block: EditorBlock,
-        definition: BlockDefinition,
-        variant: BlockVariant<BlockData[Block['type']]>,
-    ) {
-        const text = blockDefinition(block.type)?.text?.get(block.data as never) ?? '';
-        const switched = { ...block, type: definition.type, data: variant.fromText(text) } as EditorBlock;
+    function switchTo(block: EditorBlock, { definition, variant }: Choice) {
+        const data =
+            definition.type === block.type && variant.fromSame
+                ? variant.fromSame(block.data)
+                : variant.fromText?.(blockDefinition(block.type)?.text?.get(block.data as never) ?? '');
+        if (!data) return;
 
+        const switched = { ...block, type: definition.type, data } as EditorBlock;
         dispatch({ type: 'replace', id: block.id, blocks: [switched] });
         focus(block.id, 'end');
-    }
-
-    /** A block without an editor: Enter adds a paragraph after it, Backspace or Delete removes it. */
-    function readOnlyKeys(event: KeyboardEvent, block: EditorBlock, index: number) {
-        if (event.target !== event.currentTarget) return;
-
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            const next = makeBlock('paragraph', { text: '' });
-            dispatch({ type: 'insert', after: block.id, blocks: [next] });
-            focus(next.id, 'start');
-        } else if (event.key === 'Backspace' || event.key === 'Delete') {
-            event.preventDefault();
-            const neighbour =
-                event.key === 'Backspace'
-                    ? (blocks[index - 1] ?? blocks[index + 1])
-                    : (blocks[index + 1] ?? blocks[index - 1]);
-            dispatch({ type: 'remove', id: block.id });
-            if (neighbour) focus(neighbour.id, event.key === 'Backspace' ? 'end' : 'start');
-        }
     }
 
     function onBlur(event: FocusEvent) {
@@ -174,6 +197,8 @@ export function BlockEditor({
             {blocks.map((block, index) => {
                 const definition = blockDefinition(block.type);
                 const Edit = definition?.Edit;
+                const choices = focused === block.id && !typing ? choicesFor(block) : [];
+                const blockActions = actions(block, index);
 
                 return (
                     <div
@@ -184,28 +209,31 @@ export function BlockEditor({
                             lastFocused.current = block.id;
                         }}
                     >
-                        {focused === block.id && !typing && definition?.text && (
-                            <TextTypeToolbar block={block} onSwitch={(...args) => switchVariant(block, ...args)} />
+                        {choices.length > 1 && (
+                            <BlockToolbar
+                                block={block}
+                                choices={choices}
+                                onSwitch={(choice) => switchTo(block, choice)}
+                            />
                         )}
                         {Edit ? (
                             <Edit
                                 data={block.data as never}
                                 setData={(data) => dispatch({ type: 'update', id: block.id, data })}
                                 editable={editable(block.id)}
-                                onSplit={(before, after) => split(block, before, after)}
-                                onMergeBackward={() => mergeBackward(block, index)}
+                                {...blockActions}
                             />
                         ) : (
-                            <div
-                                ref={editable(block.id)}
-                                tabIndex={0}
-                                role="group"
-                                aria-label={`${definition?.title ?? block.type} block, read-only`}
-                                onKeyDown={(event) => readOnlyKeys(event, block, index)}
-                                className="rounded-md outline-offset-4 focus-visible:outline-2 focus-visible:outline-accent"
+                            <BlockFrame
+                                label={`${block.type} block, not supported`}
+                                editable={editable(block.id)}
+                                onExit={blockActions.onExit}
+                                onRemove={blockActions.onRemove}
                             >
-                                <ReadOnlyBlock block={block} />
-                            </div>
+                                <p className="text-sm text-fg-muted">
+                                    This “{block.type}” block can't be edited here; it is kept as it is.
+                                </p>
+                            </BlockFrame>
                         )}
                     </div>
                 );
@@ -214,18 +242,16 @@ export function BlockEditor({
     );
 }
 
-/** Switches a text block between paragraph and heading levels, keeping its text. */
-function TextTypeToolbar({
+/** Switches the block between kinds, keeping its content. */
+function BlockToolbar({
     block,
+    choices,
     onSwitch,
 }: {
     block: EditorBlock;
-    onSwitch: (definition: BlockDefinition, variant: BlockVariant<BlockData[Block['type']]>) => void;
+    choices: Choice[];
+    onSwitch: (choice: Choice) => void;
 }) {
-    const choices = blockDefinitions().flatMap((definition) =>
-        definition.text ? (definition.variants ?? []).map((variant) => ({ definition, variant })) : [],
-    );
-
     return (
         <div
             role="toolbar"
@@ -233,88 +259,24 @@ function TextTypeToolbar({
             className="absolute -top-11 left-0 z-10 flex gap-0.5 rounded-lg border border-line bg-surface p-1 shadow-sm"
             onMouseDown={(event) => event.preventDefault()}
         >
-            {choices.map(({ definition, variant }) => {
-                const active = definition.type === block.type && variant.isActive(block.data as never);
-                const Icon = variant.icon;
+            {choices.map((choice) => {
+                const active = choice.definition.type === block.type && choice.variant.isActive(block.data);
+                const Icon = choice.variant.icon;
 
                 return (
                     <button
-                        key={variant.name}
+                        key={choice.variant.name}
                         type="button"
-                        title={variant.title}
-                        aria-label={variant.title}
+                        title={choice.variant.title}
+                        aria-label={choice.variant.title}
                         aria-pressed={active}
-                        onClick={() => onSwitch(definition, variant)}
+                        onClick={() => onSwitch(choice)}
                         className={`rounded-md p-1.5 ${active ? 'bg-accent/15 text-accent-fg' : 'text-fg-secondary hover:bg-elevated hover:text-fg'}`}
                     >
                         <Icon className="size-4" aria-hidden />
                     </button>
                 );
             })}
-        </div>
-    );
-}
-
-/** How a block without an editor looks; the text in it was cleaned by the server or by the editor. */
-function ReadOnlyBlock({ block }: { block: EditorBlock }) {
-    switch (block.type) {
-        case 'list':
-            return <ListPreview ordered={block.data.ordered} items={block.data.items} />;
-        case 'quote':
-            return (
-                <blockquote>
-                    <p dangerouslySetInnerHTML={{ __html: block.data.text }} />
-                    {block.data.citation && <cite dangerouslySetInnerHTML={{ __html: block.data.citation }} />}
-                </blockquote>
-            );
-        case 'code':
-            return (
-                <pre>
-                    <code>{block.data.code}</code>
-                </pre>
-            );
-        case 'separator':
-            return <hr />;
-        case 'image':
-            return (
-                <figure>
-                    <img src={block.data.url} alt={block.data.alt ?? ''} />
-                    {block.data.caption && <figcaption dangerouslySetInnerHTML={{ __html: block.data.caption }} />}
-                </figure>
-            );
-        case 'classic':
-            return (
-                <Labelled label="Classic block · Markdown">
-                    <pre>
-                        <code>{block.data.markdown}</code>
-                    </pre>
-                </Labelled>
-            );
-        default:
-            return null;
-    }
-}
-
-function ListPreview({ ordered, items }: { ordered: boolean; items: ListItem[] }) {
-    const Tag = ordered ? 'ol' : 'ul';
-
-    return (
-        <Tag>
-            {items.map((item, index) => (
-                <li key={index}>
-                    <span dangerouslySetInnerHTML={{ __html: item.text }} />
-                    {item.items && item.items.length > 0 && <ListPreview ordered={ordered} items={item.items} />}
-                </li>
-            ))}
-        </Tag>
-    );
-}
-
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
-    return (
-        <div>
-            <p className="mb-1 text-xs font-medium text-fg-muted">{label}</p>
-            {children}
         </div>
     );
 }

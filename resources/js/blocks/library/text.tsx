@@ -1,9 +1,11 @@
-import { Code, FileCode, Heading2, Heading3, Heading4, Image, List, Minus, Pilcrow, Quote } from 'lucide-react';
+import { Heading2, Heading3, Heading4, Pilcrow, Quote as QuoteIcon } from 'lucide-react';
+import { useRef } from 'react';
 
+import { placeCaret } from '@/blocks/caret';
 import { registerBlock } from '@/blocks/registry';
 import type { BlockEditProps, BlockVariant } from '@/blocks/registry';
 import { RichText } from '@/blocks/RichText';
-import type { Heading, Paragraph } from '@/blocks/types';
+import type { Heading, Paragraph, Quote } from '@/blocks/types';
 
 function ParagraphEdit({ data, setData, editable, onSplit, onMergeBackward }: BlockEditProps<Paragraph>) {
     return (
@@ -31,6 +33,37 @@ function HeadingEdit({ data, setData, editable, onSplit, onMergeBackward }: Bloc
             onSplit={onSplit}
             onMergeBackward={onMergeBackward}
         />
+    );
+}
+
+/** Enter in the quote leaves it for a paragraph with the text after the caret; Shift+Enter breaks the line. */
+function QuoteEdit({ data, setData, editable, onSplit, onMergeBackward, onExit }: BlockEditProps<Quote>) {
+    const text = useRef<HTMLElement | null>(null);
+
+    return (
+        <blockquote>
+            <RichText
+                value={data.text}
+                onChange={(value) => setData({ ...data, text: value })}
+                label="Quote"
+                placeholder="Quote"
+                editable={(element) => {
+                    text.current = element;
+                    editable(element);
+                }}
+                onSplit={onSplit}
+                onMergeBackward={onMergeBackward}
+            />
+            <RichText
+                value={data.citation ?? ''}
+                onChange={(citation) => setData({ ...data, citation })}
+                label="Citation"
+                placeholder="Add a citation (optional)"
+                className="mt-2 text-sm text-fg-muted"
+                onSplit={() => onExit()}
+                onMergeBackward={() => text.current && placeCaret(text.current, 'end')}
+            />
+        </blockquote>
     );
 }
 
@@ -64,10 +97,20 @@ registerBlock({
     })),
 });
 
-// Shown read-only until their editors arrive; the editor keeps their data as it is.
-registerBlock({ type: 'list', title: 'List', icon: List, create: () => ({ ordered: false, items: [{ text: '' }] }) });
-registerBlock({ type: 'quote', title: 'Quote', icon: Quote, create: () => ({ text: '', citation: '' }) });
-registerBlock({ type: 'code', title: 'Code', icon: Code, create: () => ({ code: '', language: '' }) });
-registerBlock({ type: 'separator', title: 'Separator', icon: Minus, create: () => ({}) });
-registerBlock({ type: 'image', title: 'Image', icon: Image, create: () => ({ url: '', alt: '', caption: '' }) });
-registerBlock({ type: 'classic', title: 'Classic', icon: FileCode, create: () => ({ markdown: '' }) });
+registerBlock({
+    type: 'quote',
+    title: 'Quote',
+    icon: QuoteIcon,
+    create: () => ({ text: '', citation: '' }),
+    Edit: QuoteEdit,
+    text: { get: (data) => data.text, set: (data, text) => ({ ...data, text }) },
+    variants: [
+        {
+            name: 'quote',
+            title: 'Quote',
+            icon: QuoteIcon,
+            fromText: (text) => ({ text, citation: '' }),
+            isActive: () => true,
+        },
+    ],
+});

@@ -54,10 +54,14 @@ fn render_block(block: &Block, html: &mut String) {
         Block::Image(image) if is_image_url(&image.url) => {
             let _ = write!(
                 html,
-                r#"<figure><img src="{}" alt="{}" loading="lazy">"#,
+                r#"<figure><img src="{}" alt="{}""#,
                 escape(&image.url),
                 escape(&image.alt)
             );
+            if let (Some(width), Some(height)) = (image.width, image.height) {
+                let _ = write!(html, r#" width="{width}" height="{height}""#);
+            }
+            html.push_str(r#" loading="lazy">"#);
             if !image.caption.is_empty() {
                 let _ = write!(html, "<figcaption>{}</figcaption>", inline(&image.caption));
             }
@@ -159,6 +163,8 @@ mod tests {
             url: url.into(),
             alt: alt.into(),
             caption: text(caption),
+            width: None,
+            height: None,
         })
     }
 
@@ -247,6 +253,23 @@ mod tests {
             "<figure><img src=\"/media-sizes/medium/a.jpg\" alt=\"A &quot;cat&quot; &amp; a dog\" loading=\"lazy\">\
              <figcaption>By <em>me</em></figcaption></figure>\n\
              <figure><img src=\"/media/b.png\" alt=\"\" loading=\"lazy\"></figure>\n"
+        );
+    }
+
+    #[test]
+    fn images_reserve_their_shape_when_their_size_is_known() {
+        let html = render(&document(vec![Block::Image(Image {
+            media_id: Some(3),
+            url: "/media-sizes/medium/wide.jpg".into(),
+            alt: "Wide".into(),
+            caption: Inline::default(),
+            width: Some(3000),
+            height: Some(1500),
+        })]));
+
+        assert_eq!(
+            html,
+            "<figure><img src=\"/media-sizes/medium/wide.jpg\" alt=\"Wide\" width=\"3000\" height=\"1500\" loading=\"lazy\"></figure>\n"
         );
     }
 

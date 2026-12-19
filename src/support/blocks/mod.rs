@@ -114,6 +114,12 @@ pub struct Image {
     pub alt: String,
     #[serde(default)]
     pub caption: Inline,
+    /// The library file's own size in pixels: the page reserves the image's shape before it loads, and the editor
+    /// knows whether a medium copy exists (only for images larger than it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
 }
 
 /// Markdown that has no block of its own (tables, raw HTML), kept from posts written before blocks and rendered
@@ -249,6 +255,8 @@ impl Block {
                 url,
                 alt,
                 caption,
+                width,
+                height,
             }) => {
                 if !is_image_url(&url) {
                     return Err("An image needs an address on this site or an http(s) address.".into());
@@ -256,11 +264,20 @@ impl Block {
                 if alt.len() > 1_000 {
                     return Err("The image's alt text is longer than 1000 characters.".into());
                 }
+                if [width, height]
+                    .iter()
+                    .flatten()
+                    .any(|&size| size == 0 || size > 100_000)
+                {
+                    return Err("The image's size must be between 1 and 100000 pixels.".into());
+                }
                 Self::Image(Image {
                     media_id,
                     url,
                     alt,
                     caption: caption.checked()?,
+                    width,
+                    height,
                 })
             }
             Self::Classic(Classic { markdown }) => {
@@ -375,6 +392,8 @@ mod tests {
                 url: "/media-sizes/medium/a.jpg".into(),
                 alt: "A".into(),
                 caption: Inline::default(),
+                width: None,
+                height: None,
             })
         );
     }
@@ -515,6 +534,16 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    #[test]
+    fn image_sizes_are_positive_and_sane() {
+        let image = |width: Value| json!([{ "type": "image", "data": { "url": "/media/a.png", "width": width, "height": 10 } }]);
+
+        assert!(parse_blocks(image(json!(4000))).is_ok());
+        assert!(parse_blocks(image(json!(0))).is_err());
+        assert!(parse_blocks(image(json!(1_000_000))).is_err());
+        assert!(parse_blocks(image(json!(-5))).is_err());
     }
 
     #[test]

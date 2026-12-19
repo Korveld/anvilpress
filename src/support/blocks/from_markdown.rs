@@ -122,6 +122,8 @@ fn paragraph(events: &[Event]) -> Converted<Vec<Block>> {
                     url: dest_url.to_string(),
                     alt: plain(children(&events[index..=end])),
                     caption: Inline::default(),
+                    width: None,
+                    height: None,
                 }));
                 index = end + 1;
                 text_start = index;
@@ -438,6 +440,8 @@ mod tests {
                     url: "/media-sizes/medium/cat.jpg".into(),
                     alt: "A cat".into(),
                     caption: Inline::default(),
+                    width: None,
+                    height: None,
                 }),
                 paragraph("Before"),
                 Block::Image(Image {
@@ -445,6 +449,8 @@ mod tests {
                     url: "/media/dog.png".into(),
                     alt: "dog".into(),
                     caption: Inline::default(),
+                    width: None,
+                    height: None,
                 }),
                 paragraph("after"),
             ]
