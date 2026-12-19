@@ -9,6 +9,10 @@ use laravel::db;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod render;
+
+pub use render::{render, to_plain_text};
+
 /// The version of the document format; it changes only with a migration of the stored documents.
 pub const VERSION: u32 = 1;
 
@@ -138,16 +142,19 @@ impl Inline {
     }
 }
 
-static INLINE_HTML: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
+/// The stored text carries no `rel`; the page adds it when it renders the links ([`render`]).
+static INLINE_HTML: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| inline_html(None));
+
+fn inline_html(link_rel: Option<&'static str>) -> ammonia::Builder<'static> {
     let mut builder = ammonia::Builder::empty();
     builder
         .tags(HashSet::from(["strong", "em", "code", "a", "br"]))
         .tag_attributes(HashMap::from([("a", HashSet::from(["href"]))]))
         .generic_attributes(HashSet::new())
         .url_schemes(HashSet::from(["http", "https", "mailto"]))
-        .link_rel(None);
+        .link_rel(link_rel);
     builder
-});
+}
 
 /// Why a document was refused; `block` is the position of the block in the document, from 0.
 #[derive(Debug, PartialEq, thiserror::Error)]
