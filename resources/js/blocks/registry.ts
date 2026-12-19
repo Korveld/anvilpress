@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import type { ComponentType } from 'react';
+import type { AriaAttributes, ComponentType, KeyboardEvent } from 'react';
 
 import type { CaretTarget } from '@/blocks/caret';
 import type { Block, BlockData, BlockType, Inline } from '@/blocks/types';
@@ -22,6 +22,12 @@ export interface BlockEditProps<Data> {
     onExit: () => void;
     /** Removes the block, moving focus to the one before it (or after it, for Delete). */
     onRemove: (direction: 'backward' | 'forward') => void;
+    /** A paragraph's text is `/query`: open (or filter) the block menu; `null` closes it. */
+    onSlash: (query: string | null) => void;
+    /** Keys for the block menu while it is open from this block; `true` when the menu took the key. */
+    onMenuKey: (event: KeyboardEvent<HTMLElement>) => boolean;
+    /** For the text field the menu belongs to: `aria-expanded` and the active option. */
+    menuAria?: AriaAttributes;
 }
 
 /** One way to make or switch a block, such as "Heading 3" or "Numbered list"; the block toolbar lists them. */
@@ -34,6 +40,8 @@ export interface BlockVariant<Data> {
     /** Switches a block of the same type while keeping its content (a bulleted list becoming numbered). */
     fromSame?: (data: Data) => Data;
     isActive: (data: Data) => boolean;
+    /** More words the block menu finds it by, such as `h2`. */
+    keywords?: string[];
 }
 
 export interface BlockDefinition<Type extends BlockType = BlockType> {
@@ -50,6 +58,17 @@ export interface BlockDefinition<Type extends BlockType = BlockType> {
     variants?: BlockVariant<BlockData[Type]>[];
     /** Markdown-like shortcuts typed into a paragraph, such as `## ` or `---`. */
     shortcuts?: TypingShortcut<BlockData[Type]>[];
+    /** More words the block menu finds the block by, such as `photo` for an image. */
+    keywords?: string[];
+}
+
+/** One entry of the block menu (`/` and `+`): a variant made from text, or a block that has none. */
+export interface InsertItem {
+    name: string;
+    title: string;
+    icon: LucideIcon;
+    keywords: string[];
+    make: () => Block;
 }
 
 /** As in Gutenberg: a prefix turns a paragraph over on the space after it, whole text as soon as it is typed. */
@@ -107,4 +126,47 @@ export function typingShortcut(
     }
 
     return null;
+}
+
+/** What the block menu offers for `query`: words starting with it first, then words containing it. */
+export function insertItems(query = ''): InsertItem[] {
+    const items = [...definitions.values()].flatMap((definition): InsertItem[] => {
+        const variants = (definition.variants ?? []).filter((variant) => variant.fromText);
+        if (variants.length === 0) {
+            return [
+                {
+                    name: definition.type,
+                    title: definition.title,
+                    icon: definition.icon,
+                    keywords: definition.keywords ?? [],
+                    make: () => ({ type: definition.type, data: definition.create() }) as Block,
+                },
+            ];
+        }
+
+        return variants.map((variant) => ({
+            name: variant.name,
+            title: variant.title,
+            icon: variant.icon,
+            keywords: [...(definition.keywords ?? []), ...(variant.keywords ?? [])],
+            make: () => ({ type: definition.type, data: variant.fromText?.('') }) as Block,
+        }));
+    });
+
+    const wanted = query.trim().toLowerCase();
+    if (wanted === '') return items;
+
+    const rank = (item: InsertItem) => {
+        const words = [item.title, item.name, ...item.keywords].flatMap((word) => word.toLowerCase().split(/[\s-]+/));
+        if (words.some((word) => word.startsWith(wanted))) return 0;
+        if ([item.title, ...item.keywords].some((word) => word.toLowerCase().includes(wanted))) return 1;
+
+        return -1;
+    };
+
+    return items
+        .map((item) => ({ item, rank: rank(item) }))
+        .filter(({ rank }) => rank >= 0)
+        .sort((a, b) => a.rank - b.rank)
+        .map(({ item }) => item);
 }

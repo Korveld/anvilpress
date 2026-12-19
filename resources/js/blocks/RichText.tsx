@@ -1,5 +1,5 @@
 import { useCallback, useContext, useLayoutEffect, useRef } from 'react';
-import type { ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
+import type { AriaAttributes, ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
 
 import { isCaretAtEnd, isCaretAtStart, splitAtCaret } from '@/blocks/caret';
 import { textSelection, toggleMark } from '@/blocks/format';
@@ -26,6 +26,8 @@ export interface RichTextProps {
     onMergeForward?: () => void;
     /** After typed input (`inputType` as the browser reports it), such as a paragraph checking for `## `. */
     onTyped?: (element: HTMLElement, inputType: string) => void;
+    /** More ARIA for the field, such as the block menu it controls. */
+    aria?: AriaAttributes;
     /** Sees each key first; returning `true` means the block handled it, such as Tab in a list. */
     onKey?: (event: KeyboardEvent<HTMLElement>, element: HTMLElement) => boolean;
 }
@@ -49,6 +51,7 @@ export function RichText({
     onMergeForward,
     onTyped,
     onKey,
+    aria,
 }: RichTextProps) {
     const element = useRef<HTMLElement | null>(null);
     const shown = useRef(value);
@@ -139,6 +142,7 @@ export function RichText({
             role="textbox"
             aria-multiline="true"
             aria-label={label}
+            {...aria}
             data-placeholder={placeholder}
             data-rich-text=""
             onInput={onInput}

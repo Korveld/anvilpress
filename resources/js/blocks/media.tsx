@@ -9,7 +9,11 @@ export interface ChosenImage {
 }
 
 /** Lets a block ask for a file from the media library without knowing how the page shows the picker. */
-export const MediaContext = createContext<{ chooseImage: () => Promise<ChosenImage | null> } | null>(null);
+export const MediaContext = createContext<{
+    chooseImage: () => Promise<ChosenImage | null>;
+    /** Any file in the library, such as a PDF to link to; `alt` is empty. */
+    chooseFile: () => Promise<ChosenImage | null>;
+} | null>(null);
 
 export function useMedia() {
     const media = useContext(MediaContext);
@@ -24,6 +28,11 @@ export function imageFromFile(file: FileEntry, alt: string): Image {
 }
 
 const ORIGINAL = '/media/';
+
+/** The library file itself, never a resized copy: what a link to the file should open. */
+export function originalUrl(file: FileEntry) {
+    return ORIGINAL + file.path;
+}
 const MEDIUM = '/media-sizes/medium/';
 /** `MediaSize::Medium`: the queue makes a medium copy only of images larger than this. */
 const MEDIUM_BOUND = 1024;

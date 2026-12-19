@@ -154,8 +154,11 @@ export function linkAt({ range, root }: TextSelection): HTMLAnchorElement | null
     return links.size === 1 ? ([...links][0] as HTMLAnchorElement | null) : null;
 }
 
-/** Changes the link the selection is in, or links the selected text, or inserts the address as a link. */
-export function setLink(selection: TextSelection, href: string) {
+/**
+ * Changes the link the selection is in, or links the selected text, or inserts a link where the caret is: its text
+ * is `text` (a file's name), or the address.
+ */
+export function setLink(selection: TextSelection, href: string, text?: string) {
     const { range, root } = selection;
     const existing = linkAt(selection);
 
@@ -166,7 +169,7 @@ export function setLink(selection: TextSelection, href: string) {
         link.setAttribute('href', href);
 
         if (range.collapsed) {
-            link.textContent = href.replace(/^mailto:/, '');
+            link.textContent = text ?? href.replace(/^mailto:/, '');
         } else {
             const fragment = range.extractContents();
             unwrapAll(fragment, 'a');

@@ -8,7 +8,10 @@ import type { BlockEditProps, BlockVariant } from '@/blocks/registry';
 import { RichText } from '@/blocks/RichText';
 import type { Heading, Paragraph, Quote } from '@/blocks/types';
 
-/** A paragraph also turns into another block when a shortcut is typed into it, such as `## ` or `---`. */
+/**
+ * A paragraph also turns into another block when a shortcut is typed into it, such as `## ` or `---`, and opens the
+ * block menu while its whole text is `/` and a search, such as `/head`.
+ */
 function ParagraphEdit({
     data,
     setData,
@@ -17,20 +20,32 @@ function ParagraphEdit({
     onMergeBackward,
     onMergeForward,
     onReplace,
+    onSlash,
+    onMenuKey,
+    menuAria,
 }: BlockEditProps<Paragraph>) {
     function typed(element: HTMLElement, inputType: string) {
-        if (inputType !== 'insertText') return;
-
         // contenteditable types a space at the end of text as a no-break space.
         const plain = (html: string) => inlineToPlain(html).replace(/\u00a0/g, ' ');
-        const [before, after] = splitAtCaret(element);
-        const found = typingShortcut(plain(before), normalizeInline(after), plain(element.innerHTML));
-        if (!found) return;
+        const whole = plain(element.innerHTML);
 
-        onReplace(found.paragraphAfter ? [found.block, { type: 'paragraph', data: { text: '' } }] : [found.block], {
-            index: found.paragraphAfter ? 1 : 0,
-            at: 'start',
-        });
+        if (inputType === 'insertText') {
+            const [before, after] = splitAtCaret(element);
+            const found = typingShortcut(plain(before), normalizeInline(after), whole);
+            if (found) {
+                onSlash(null);
+                onReplace(
+                    found.paragraphAfter ? [found.block, { type: 'paragraph', data: { text: '' } }] : [found.block],
+                    {
+                        index: found.paragraphAfter ? 1 : 0,
+                        at: 'start',
+                    },
+                );
+                return;
+            }
+        }
+
+        onSlash(/^\/[^\s/]*$/.test(whole) ? whole.slice(1) : null);
     }
 
     return (
@@ -38,12 +53,14 @@ function ParagraphEdit({
             value={data.text}
             onChange={(text) => setData({ text })}
             label="Paragraph"
-            placeholder="Start writing…"
+            placeholder="Type / to choose a block"
             editable={editable}
             onSplit={onSplit}
             onMergeBackward={onMergeBackward}
             onMergeForward={onMergeForward}
             onTyped={typed}
+            onKey={(event) => onMenuKey(event)}
+            aria={menuAria}
         />
     );
 }
@@ -100,6 +117,7 @@ const headingIcons = { 2: Heading2, 3: Heading3, 4: Heading4 } as const;
 registerBlock({
     type: 'paragraph',
     title: 'Paragraph',
+    keywords: ['text'],
     icon: Pilcrow,
     create: () => ({ text: '' }),
     Edit: ParagraphEdit,
@@ -122,6 +140,7 @@ registerBlock({
         icon: headingIcons[level],
         fromText: (text) => ({ level, text }),
         isActive: (data) => data.level === level,
+        keywords: [`h${level}`, 'title'],
     })),
     // `#` is the post's title, so it starts a level 2 heading too.
     shortcuts: (
@@ -137,6 +156,7 @@ registerBlock({
 registerBlock({
     type: 'quote',
     title: 'Quote',
+    keywords: ['blockquote', 'citation'],
     icon: QuoteIcon,
     create: () => ({ text: '', citation: '' }),
     Edit: QuoteEdit,

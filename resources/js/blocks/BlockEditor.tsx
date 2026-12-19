@@ -1,5 +1,6 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useReducer, useRef, useState } from 'react';
-import type { FocusEvent, KeyboardEvent, Ref } from 'react';
+import { Plus } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import type { FocusEvent, KeyboardEvent } from 'react';
 
 import '@/blocks/library';
 import { caretLines, focusElement, isCaretAtEnd, isCaretAtStart, textLength } from '@/blocks/caret';
@@ -9,39 +10,34 @@ import type { EditorBlock } from '@/blocks/document';
 import { FormatContext, FormatToolbar } from '@/blocks/FormatToolbar';
 import type { FormatToolbarHandle } from '@/blocks/FormatToolbar';
 import { BlockFrame } from '@/blocks/library/BlockFrame';
-import { blockDefinition, blockDefinitions } from '@/blocks/registry';
-import type { BlockDefinition, BlockEditProps, BlockVariant } from '@/blocks/registry';
+import { BlockMenu, MENU_ID, menuKey, optionId } from '@/blocks/BlockMenu';
+import type { MenuControl } from '@/blocks/BlockMenu';
+import { blockDefinition, blockDefinitions, insertItems } from '@/blocks/registry';
+import type { BlockDefinition, BlockEditProps, BlockVariant, InsertItem } from '@/blocks/registry';
 import type { Block, BlockData, Document, Inline } from '@/blocks/types';
-
-export interface BlockEditorHandle {
-    /** Puts blocks after the block being edited (in place of it, if it is an empty paragraph), or at the end. */
-    insert: (blocks: Block[]) => void;
-}
 
 type AnyData = BlockData[Block['type']];
 type Choice = { definition: BlockDefinition; variant: BlockVariant<AnyData> };
-type Actions = Omit<BlockEditProps<AnyData>, 'data' | 'setData' | 'editable'>;
+type Actions = Omit<BlockEditProps<AnyData>, 'data' | 'setData' | 'editable' | 'menuAria'>;
+
+/** The block menu: after `/` in a paragraph (which it replaces), or from a `+` (inserting before a block, or at the end). */
+type Menu =
+    | { kind: 'slash'; blockId: string; query: string }
+    | { kind: 'button'; before: string | null; anchor: DOMRect; query: string };
 
 /**
  * The content of a post or page as a list of blocks, each with its own small editor. The document is kept here and
  * reported through `onChange`; `value` is read once, so a new entry needs a new key.
  */
-export function BlockEditor({
-    value,
-    onChange,
-    ref,
-}: {
-    value: Document;
-    onChange: (document: Document) => void;
-    ref?: Ref<BlockEditorHandle>;
-}) {
+export function BlockEditor({ value, onChange }: { value: Document; onChange: (document: Document) => void }) {
     const [blocks, dispatch] = useReducer(reduce, value, editorBlocks);
     const [focused, setFocused] = useState<string | null>(null);
     // While typing the block toolbar hides, so it never covers the text above; moving the mouse brings it back.
     const [typing, setTyping] = useState(false);
     // Selected text gets the formatting toolbar instead.
     const [formatting, setFormatting] = useState(false);
-    const lastFocused = useRef<string | null>(null);
+    const [menu, setMenu] = useState<Menu | null>(null);
+    const [active, setActive] = useState(0);
     const container = useRef<HTMLDivElement>(null);
     const formatToolbar = useRef<FormatToolbarHandle>(null);
     const editables = useRef(new Map<string, HTMLElement>());
@@ -100,20 +96,35 @@ export function BlockEditor({
         return callback;
     };
 
-    useImperativeHandle(ref, () => ({
-        insert(inserted) {
-            const added = inserted.map(withId);
-            const anchor = blocks.find(({ id }) => id === lastFocused.current);
-            const emptyParagraph = anchor?.type === 'paragraph' && anchor.data.text === '';
+    const items = menu ? insertItems(menu.query) : [];
+    const closeMenu = useCallback(() => setMenu(null), []);
 
-            if (anchor && emptyParagraph) {
-                dispatch({ type: 'replace', id: anchor.id, blocks: added });
-            } else {
-                dispatch({ type: 'insert', after: anchor?.id ?? null, blocks: added });
-            }
-            if (added.length > 0) focus(added[added.length - 1].id, 'end');
-        },
-    }));
+    /** Puts the chosen block in place of the `/` paragraph, before the `+` clicked, or at the end. */
+    function chooseItem(item: InsertItem) {
+        if (!menu) return;
+
+        const made = withId(item.make());
+        const last = blocks[blocks.length - 1];
+
+        if (menu.kind === 'slash') {
+            dispatch({ type: 'replace', id: menu.blockId, blocks: [made] });
+        } else if (menu.before !== null) {
+            dispatch({ type: 'insert-before', before: menu.before, blocks: [made] });
+        } else if (last?.type === 'paragraph' && last.data.text === '') {
+            dispatch({ type: 'replace', id: last.id, blocks: [made] });
+        } else {
+            dispatch({ type: 'insert', after: null, blocks: [made] });
+        }
+        focus(made.id, 'start');
+        setMenu(null);
+    }
+
+    const control: MenuControl = { items, active, setActive, choose: chooseItem, close: closeMenu };
+
+    function openMenu(before: string | null, button: HTMLElement) {
+        setMenu({ kind: 'button', before, anchor: button.getBoundingClientRect(), query: '' });
+        setActive(0);
+    }
 
     function actions(block: EditorBlock, index: number): Actions {
         return {
@@ -167,6 +178,17 @@ export function BlockEditor({
                 } else {
                     enter(next.id, 'start');
                 }
+            },
+            onSlash(query) {
+                if (query !== null) {
+                    if (menu?.kind !== 'slash' || menu.query !== query) setActive(0);
+                    setMenu({ kind: 'slash', blockId: block.id, query });
+                } else if (menu?.kind === 'slash' && menu.blockId === block.id) {
+                    setMenu(null);
+                }
+            },
+            onMenuKey(event) {
+                return menu?.kind === 'slash' && menu.blockId === block.id && menuKey(event, control);
             },
             onReplace(replacement, at) {
                 const added = replacement.map(withId);
@@ -239,7 +261,10 @@ export function BlockEditor({
     }
 
     function onBlur(event: FocusEvent) {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(null);
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+
+        setFocused(null);
+        if (menu?.kind === 'slash') setMenu(null);
     }
 
     return (
@@ -259,17 +284,19 @@ export function BlockEditor({
                     const Edit = definition?.Edit;
                     const choices = focused === block.id && !typing && !formatting ? choicesFor(block) : [];
                     const blockActions = actions(block, index);
+                    const slashHere = menu?.kind === 'slash' && menu.blockId === block.id;
 
                     return (
                         <div
                             key={block.id}
                             data-block={block.id}
-                            className="relative"
+                            className="group relative"
                             onFocus={() => {
                                 setFocused(block.id);
-                                lastFocused.current = block.id;
+                                if (menu?.kind === 'slash' && menu.blockId !== block.id) setMenu(null);
                             }}
                         >
+                            <InsertButton label="Add a block here" onClick={(button) => openMenu(block.id, button)} />
                             {choices.length > 1 && (
                                 <BlockToolbar
                                     block={block}
@@ -283,6 +310,17 @@ export function BlockEditor({
                                     setData={(data) => dispatch({ type: 'update', id: block.id, data })}
                                     editable={editable(block.id)}
                                     {...blockActions}
+                                    menuAria={
+                                        slashHere
+                                            ? {
+                                                  'aria-expanded': true,
+                                                  'aria-controls': MENU_ID,
+                                                  'aria-activedescendant': items[active]
+                                                      ? optionId(items[active])
+                                                      : undefined,
+                                              }
+                                            : undefined
+                                    }
                                 />
                             ) : (
                                 <BlockFrame
@@ -299,9 +337,53 @@ export function BlockEditor({
                         </div>
                     );
                 })}
+                <button
+                    type="button"
+                    onClick={(event) => openMenu(null, event.currentTarget)}
+                    className="flex items-center gap-1.5 rounded-md px-1 py-0.5 text-sm text-fg-muted hover:bg-elevated hover:text-fg"
+                >
+                    <Plus className="size-4" aria-hidden />
+                    Add block
+                </button>
                 <FormatToolbar container={container} onVisible={setFormatting} ref={formatToolbar} />
+                {menu && (
+                    <BlockMenu
+                        anchor={
+                            menu.kind === 'button'
+                                ? menu.anchor
+                                : (editables.current.get(menu.blockId)?.getBoundingClientRect() ?? new DOMRect())
+                        }
+                        control={control}
+                        search={menu.kind === 'button' ? menu.query : undefined}
+                        onSearch={
+                            menu.kind === 'button'
+                                ? (query) => {
+                                      setMenu({ ...menu, query });
+                                      setActive(0);
+                                  }
+                                : undefined
+                        }
+                    />
+                )}
             </div>
         </FormatContext>
+    );
+}
+
+/** Between blocks, shown on hover: a mouse shortcut, as `/` in a paragraph does the same from the keyboard. */
+function InsertButton({ label, onClick }: { label: string; onClick: (button: HTMLElement) => void }) {
+    return (
+        <button
+            type="button"
+            tabIndex={-1}
+            title={label}
+            aria-label={label}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => onClick(event.currentTarget)}
+            className="absolute -top-3.5 left-1/2 z-10 flex size-6 -translate-x-1/2 items-center justify-center rounded-full border border-line bg-surface text-fg-muted opacity-0 shadow-sm transition-opacity group-hover:opacity-100 hover:text-fg"
+        >
+            <Plus className="size-3.5" aria-hidden />
+        </button>
     );
 }
 

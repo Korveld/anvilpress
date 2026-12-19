@@ -81,6 +81,7 @@ function ClassicEdit({ data, setData, editable, onMergeBackward }: BlockEditProp
 registerBlock({
     type: 'code',
     title: 'Code',
+    keywords: ['pre', 'snippet'],
     icon: CodeIcon,
     create: () => ({ code: '', language: '' }),
     Edit: CodeEdit,
@@ -98,7 +99,8 @@ registerBlock({
 
 registerBlock({
     type: 'classic',
-    title: 'Classic',
+    title: 'Markdown (classic)',
+    keywords: ['markdown', 'table', 'html', 'classic'],
     icon: FileCode,
     create: () => ({ markdown: '' }),
     Edit: ClassicEdit,

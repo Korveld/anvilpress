@@ -148,6 +148,7 @@ const lastItem = {
 registerBlock({
     type: 'list',
     title: 'List',
+    keywords: ['ul', 'ol', 'bullet', 'number'],
     icon: ListIcon,
     create: () => ({ ordered: false, items: [{ text: '' }] }),
     Edit: ListEdit,

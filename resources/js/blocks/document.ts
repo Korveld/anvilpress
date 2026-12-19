@@ -29,6 +29,7 @@ export type Action =
     | { type: 'update'; id: string; data: Block['data'] }
     | { type: 'replace'; id: string; blocks: EditorBlock[] }
     | { type: 'insert'; after: string | null; blocks: EditorBlock[] }
+    | { type: 'insert-before'; before: string; blocks: EditorBlock[] }
     | { type: 'remove'; id: string };
 
 export function reduce(blocks: EditorBlock[], action: Action): EditorBlock[] {
@@ -41,6 +42,11 @@ export function reduce(blocks: EditorBlock[], action: Action): EditorBlock[] {
             return blocks.flatMap((block) => (block.id === action.id ? action.blocks : [block]));
         case 'insert': {
             const index = action.after === null ? blocks.length : blocks.findIndex(({ id }) => id === action.after) + 1;
+
+            return [...blocks.slice(0, index), ...action.blocks, ...blocks.slice(index)];
+        }
+        case 'insert-before': {
+            const index = blocks.findIndex(({ id }) => id === action.before);
 
             return [...blocks.slice(0, index), ...action.blocks, ...blocks.slice(index)];
         }

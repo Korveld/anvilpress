@@ -91,6 +91,7 @@ function ImageEdit({ data, setData, editable, onExit, onRemove }: BlockEditProps
 registerBlock({
     type: 'separator',
     title: 'Separator',
+    keywords: ['hr', 'line', 'divider'],
     icon: Minus,
     create: () => ({}),
     Edit: SeparatorEdit,
@@ -100,6 +101,7 @@ registerBlock({
 registerBlock({
     type: 'image',
     title: 'Image',
+    keywords: ['picture', 'photo', 'media', 'img'],
     icon: ImageIcon,
     create: () => ({ url: '', alt: '', caption: '' }),
     Edit: ImageEdit,

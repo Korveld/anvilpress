@@ -1,14 +1,13 @@
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeft, Check, Columns2, Copy, ExternalLink, Eye, ImagePlus, PenLine, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, ReactNode, RefObject } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 
 import { BlockEditor } from '@/blocks/BlockEditor';
-import type { BlockEditorHandle } from '@/blocks/BlockEditor';
 import { documentText } from '@/blocks/document';
-import { MediaContext, imageFromFile } from '@/blocks/media';
+import { MediaContext } from '@/blocks/media';
 import type { ChosenImage } from '@/blocks/media';
-import type { Block, Document as BlockDocument } from '@/blocks/types';
+import type { Document as BlockDocument } from '@/blocks/types';
 import { VERSION } from '@/blocks/types';
 import { Logo } from '@/components/Logo';
 import { MediaPicker } from '@/components/MediaPicker';
@@ -79,7 +78,7 @@ interface Props {
 type Mode = 'write' | 'split' | 'preview';
 
 const pickerTitles = {
-    insert: { title: 'Add media', confirm: 'Insert' },
+    file: { title: 'Link to a file', confirm: 'Link' },
     featured: { title: 'Choose a featured image', confirm: 'Set featured image' },
     block: { title: 'Choose an image', confirm: 'Use image' },
 };
@@ -118,10 +117,9 @@ function EntryEditor({
         parent_id: post?.parent_id ?? null,
     });
     const [mode, setMode] = useState<Mode>('write');
-    const [picker, setPicker] = useState<'insert' | 'featured' | 'block' | null>(null);
+    const [picker, setPicker] = useState<'featured' | 'block' | 'file' | null>(null);
     const blockChoice = useRef<((chosen: ChosenImage | null) => void) | null>(null);
     const [featured, setFeatured] = useState<FileEntry | null>(post?.featured_media ?? null);
-    const blockEditor = useRef<BlockEditorHandle>(null);
     const trashed = post?.deleted_at != null;
     const noun = nouns[kind];
 
@@ -131,30 +129,16 @@ function EntryEditor({
             : { title, slug, content, parent_id },
     );
 
-    /** Adds the chosen file after the block being edited: an image block, or a link to a PDF in a new paragraph. */
-    function insertMedia(file: FileEntry, alt: string) {
-        const link = document.createElement('a');
-        link.href = file.src;
-        link.textContent = file.filename;
-        const block: Block = file.is_image
-            ? { type: 'image', data: imageFromFile(file, alt) }
-            : { type: 'paragraph', data: { text: link.outerHTML } };
+    /** A block asking for a file (an image, or any file to link to): the picker answers, closing it answers nothing. */
+    const media = useMemo(() => {
+        const ask = (mode: 'block' | 'file') =>
+            new Promise<ChosenImage | null>((resolve) => {
+                blockChoice.current = resolve;
+                setPicker(mode);
+            });
 
-        blockEditor.current?.insert([block]);
-        setPicker(null);
-    }
-
-    /** An image block asking for its file: the picker answers it, and closing the picker answers nothing. */
-    const media = useMemo(
-        () => ({
-            chooseImage: () =>
-                new Promise<ChosenImage | null>((resolve) => {
-                    blockChoice.current = resolve;
-                    setPicker('block');
-                }),
-        }),
-        [],
-    );
+        return { chooseImage: () => ask('block'), chooseFile: () => ask('file') };
+    }, []);
 
     function closePicker(chosen: ChosenImage | null = null) {
         blockChoice.current?.(chosen);
@@ -212,8 +196,6 @@ function EntryEditor({
                                 form={form}
                                 mode={mode}
                                 previewUrl={urls.preview}
-                                blockEditor={blockEditor}
-                                onAddMedia={() => setPicker('insert')}
                             />
                         </fieldset>
                     </main>
@@ -241,14 +223,13 @@ function EntryEditor({
             <MediaPicker
                 url={urls.media_library}
                 open={picker !== null}
-                title={pickerTitles[picker ?? 'insert'].title}
-                confirmLabel={pickerTitles[picker ?? 'insert'].confirm}
-                imagesOnly={picker !== 'insert'}
-                askAlt={picker !== 'featured'}
+                title={pickerTitles[picker ?? 'block'].title}
+                confirmLabel={pickerTitles[picker ?? 'block'].confirm}
+                imagesOnly={picker !== 'file'}
+                askAlt={picker === 'block'}
                 onChoose={(file, alt) => {
                     if (picker === 'featured') chooseFeatured(file);
-                    else if (picker === 'block') closePicker({ file, alt });
-                    else insertMedia(file, alt);
+                    else closePicker({ file, alt });
                 }}
                 onClose={() => closePicker()}
             />
@@ -426,8 +407,6 @@ function Document({
     form,
     mode,
     previewUrl,
-    blockEditor,
-    onAddMedia,
 }: {
     kind: Kind;
     post: Entry | null;
@@ -435,8 +414,6 @@ function Document({
     form: Form;
     mode: Mode;
     previewUrl: string;
-    blockEditor: RefObject<BlockEditorHandle | null>;
-    onAddMedia: () => void;
 }) {
     const preview = usePreview(form.data.content, previewUrl, mode !== 'write');
     const words = useMemo(() => documentText(form.data.content).split(' ').filter(Boolean).length, [form.data.content]);
@@ -461,23 +438,14 @@ function Document({
             />
             <FieldError message={form.errors.title} />
 
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm text-fg-muted">
-                    {post?.author ?? author} · {minutes} min read{updatedAgo ? ` · Updated ${updatedAgo}` : ''}
-                </p>
-                {mode !== 'preview' && (
-                    <Button variant="secondary" onClick={onAddMedia}>
-                        <ImagePlus className="size-4" aria-hidden />
-                        Add media
-                    </Button>
-                )}
-            </div>
+            <p className="mt-2 text-sm text-fg-muted">
+                {post?.author ?? author} · {minutes} min read{updatedAgo ? ` · Updated ${updatedAgo}` : ''}
+            </p>
 
             <div className={`mt-8 ${mode === 'split' ? 'grid gap-8 lg:grid-cols-2' : ''}`}>
                 {mode !== 'preview' && (
                     <div>
                         <BlockEditor
-                            ref={blockEditor}
                             value={form.data.content}
                             onChange={(content) => form.setData('content', content)}
                         />

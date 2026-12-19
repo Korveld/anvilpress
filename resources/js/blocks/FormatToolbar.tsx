@@ -1,10 +1,11 @@
-import { Bold, Code, Italic, Link, Unlink } from 'lucide-react';
+import { Bold, Code, FolderOpen, Italic, Link, Unlink } from 'lucide-react';
 import { createContext, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import type { ReactNode, Ref, RefObject } from 'react';
 import { createPortal } from 'react-dom';
 
 import { isMarkActive, linkAddress, linkAt, removeLink, setLink, textSelection, toggleMark } from '@/blocks/format';
 import type { Mark, TextSelection } from '@/blocks/format';
+import { originalUrl, useMedia } from '@/blocks/media';
 
 export interface FormatToolbarHandle {
     /** Cmd/Ctrl+K: edit the link the selection is in, or link the selection. */
@@ -104,6 +105,22 @@ export function FormatToolbar({
         window.getSelection()?.addRange(selection.range);
     }
 
+    const media = useMedia();
+
+    /** Links to a file from the media library, such as a PDF; with nothing selected the file's name is the text. */
+    async function linkFile() {
+        if (!editing) return;
+
+        const saved = editing.selection;
+        const chosen = await media.chooseFile();
+        setEditing(null);
+        if (chosen) setLink(saved, originalUrl(chosen.file), chosen.file.filename);
+
+        // The picker hands focus back to the toolbar's button when it closes, and that button is gone by then.
+        const selected = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0).cloneRange() : null;
+        setTimeout(() => restore({ root: saved.root, range: selected ?? saved.range }));
+    }
+
     function applyLink() {
         if (!editing) return;
 
@@ -189,6 +206,9 @@ export function FormatToolbar({
                             </p>
                         )}
                     </div>
+                    <ToolbarButton title="Link to a file from the media library" onClick={linkFile}>
+                        <FolderOpen className="size-4" aria-hidden />
+                    </ToolbarButton>
                     <ToolbarButton title="Apply link" onClick={applyLink}>
                         <Link className="size-4" aria-hidden />
                     </ToolbarButton>
