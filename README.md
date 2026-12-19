@@ -39,8 +39,8 @@ WordPress is convenient, but its usual weak spots (vulnerable plugins, XSS, SQL 
 | 0 | Setup: project scaffold, Docker, CI | ✅ Done (v0.0.1) |
 | 1 | Core: users, roles, posts, pages, taxonomies | ✅ Done (v0.0.2) |
 | 2 | Admin panel and media | ✅ Done (v0.0.3) |
-| 3 | Block editor | 🚧 In progress |
-| 4 | Public site and themes | ⏳ Planned |
+| 3 | Block editor | ✅ Done (v0.0.4) |
+| 4 | Public site and themes | 🚧 In progress |
 | 5 | Security hardening | ⏳ Planned |
 | 6 | Extensibility: hooks, plugins, REST API | ⏳ Planned |
 | 7 | Deployment | ⏳ Planned |
@@ -64,7 +64,7 @@ WordPress is convenient, but its usual weak spots (vulnerable plugins, XSS, SQL 
 ```shell
 git clone https://github.com/Korveld/anvilpress.git
 cd anvilpress
-git switch 0.0.4    # the current development branch
+git switch 0.0.5    # the current development branch
 
 npm run setup       # .env, PostgreSQL in Docker, npm packages, APP_KEY, migrations
 laravel user:create # the first admin account (there is no public registration)
@@ -85,6 +85,8 @@ If port 5432 is taken, set `FORWARD_DB_PORT` in `.env` and update the port in `D
 | Start the app, queue worker and Vite | `laravel dev` (or `npm run dev`) |
 | Start or stop the database | `docker compose up -d --wait` / `docker compose stop` |
 | Run tests | `cargo test` (filter by name: `cargo test posts`) |
+| Run frontend unit tests | `npm test` |
+| Run browser tests | `npm run test:browser` (Playwright; build assets first with `npm run build`) |
 | Lint Rust | `cargo clippy --all-targets -- -D warnings` |
 | Format Rust | `cargo fmt` (check only: `cargo fmt --check`) |
 | Typecheck frontend | `npm run types:check` |
@@ -96,7 +98,9 @@ If port 5432 is taken, set `FORWARD_DB_PORT` in `.env` and update the port in `D
 
 Tests need the database container running. They use numbered copies of the database (`anvilpress_1`, `anvilpress_2`, …) and roll back every change, so your development data in `anvilpress` is not touched. Tests read `.env.testing` if it exists, otherwise `.env`.
 
-Before opening a pull request, make sure `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and `npm run check` pass.
+Browser tests start the app themselves on port 8001 with a database of their own, `anvilpress_browser`, rebuilt and seeded on every run. Locally they run in your installed Google Chrome, so it needs to be installed; CI installs Chromium instead.
+
+Before opening a pull request, make sure `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run check` and `npm test` pass.
 
 ## License
 
