@@ -129,3 +129,48 @@ export function focusElement(element: HTMLElement, at: CaretTarget) {
         element.focus();
     }
 }
+
+/** The fields the caret moves through, in document order: block texts, plain text fields and block frames. */
+export const NAVIGABLE = '[data-rich-text], textarea, [data-block-frame]';
+
+/** Where the caret is in the editor: the block, which of its fields, and how many characters into that field. */
+export interface Caret {
+    blockId: string;
+    field: number;
+    offset: number;
+}
+
+export function captureCaret(container: HTMLElement | null): Caret | null {
+    const active = document.activeElement;
+    if (!container || !(active instanceof HTMLElement) || !container.contains(active)) return null;
+
+    const block = active.closest<HTMLElement>('[data-block]');
+    const blockId = block?.getAttribute('data-block');
+    if (!block || !blockId) return null;
+
+    const field = Array.from(block.querySelectorAll(NAVIGABLE)).indexOf(active);
+    let offset = 0;
+
+    if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+        offset = active.selectionStart ?? 0;
+    } else if (active.isContentEditable) {
+        const range = rangeIn(active);
+        if (range) {
+            const before = document.createRange();
+            before.selectNodeContents(active);
+            before.setEnd(range.startContainer, range.startOffset);
+            offset = before.toString().length;
+        }
+    }
+
+    return { blockId, field: Math.max(field, 0), offset };
+}
+
+/** Puts the caret back where `captureCaret` found it, as near as the block's fields now allow. */
+export function restoreCaret(container: HTMLElement | null, caret: Caret) {
+    const block = container?.querySelector(`[data-block="${caret.blockId}"]`);
+    const fields = Array.from(block?.querySelectorAll<HTMLElement>(NAVIGABLE) ?? []);
+    const field = fields[Math.min(caret.field, fields.length - 1)];
+
+    if (field) focusElement(field, caret.offset);
+}

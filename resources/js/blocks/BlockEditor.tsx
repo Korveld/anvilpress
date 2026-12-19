@@ -3,10 +3,20 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import type { DragEvent, FocusEvent, KeyboardEvent } from 'react';
 
 import '@/blocks/library';
-import { caretLines, focusElement, isCaretAtEnd, isCaretAtStart, textLength } from '@/blocks/caret';
-import type { CaretTarget } from '@/blocks/caret';
-import { duplicate, editorBlocks, makeBlock, reduce, toDocument, withId } from '@/blocks/document';
-import type { EditorBlock } from '@/blocks/document';
+import {
+    NAVIGABLE,
+    captureCaret,
+    caretLines,
+    focusElement,
+    isCaretAtEnd,
+    isCaretAtStart,
+    restoreCaret,
+    textLength,
+} from '@/blocks/caret';
+import type { Caret, CaretTarget } from '@/blocks/caret';
+import { duplicate, editorBlocks, makeBlock, toDocument, withId } from '@/blocks/document';
+import type { Action, EditorBlock } from '@/blocks/document';
+import { historyKey, reduceHistory, startHistory } from '@/blocks/history';
 import { FormatContext, FormatToolbar } from '@/blocks/FormatToolbar';
 import type { FormatToolbarHandle } from '@/blocks/FormatToolbar';
 import { BlockFrame } from '@/blocks/library/BlockFrame';
@@ -32,7 +42,8 @@ type Menu =
  * reported through `onChange`; `value` is read once, so a new entry needs a new key.
  */
 export function BlockEditor({ value, onChange }: { value: Document; onChange: (document: Document) => void }) {
-    const [blocks, dispatch] = useReducer(reduce, value, editorBlocks);
+    const [history, record] = useReducer(reduceHistory, value, (document) => startHistory(editorBlocks(document)));
+    const blocks = history.blocks;
     const [menu, setMenu] = useState<Menu | null>(null);
     // Where a dragged block would land: a slot from 0 (before the first block) to the count (after the last).
     const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -45,6 +56,9 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
     const editables = useRef(new Map<string, HTMLElement>());
     const pendingFocus = useRef<{ id: string; at: CaretTarget } | null>(null);
     const pendingRestore = useRef<{ element: HTMLElement; range: Range | null } | null>(null);
+    const pendingCaret = useRef<Caret | null>(null);
+    // Edits dispatched in one go (a merge: update one block, remove the other) are one step to undo.
+    const inAction = useRef(false);
     const reported = useRef(blocks);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
@@ -70,6 +84,58 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
 
         return true;
     }
+
+    /** Applies an edit and records it in the history, with where the caret was. */
+    function dispatch(action: Action) {
+        record({
+            type: 'edit',
+            action,
+            caret: captureCaret(container.current),
+            at: Date.now(),
+            joined: inAction.current,
+        });
+        if (!inAction.current) {
+            inAction.current = true;
+            queueMicrotask(() => {
+                inAction.current = false;
+            });
+        }
+    }
+
+    function travel(direction: 'undo' | 'redo') {
+        const step = direction === 'undo' ? history.past[history.past.length - 1] : history.future[0];
+        if (!step) return;
+
+        setMenu(null);
+        pendingCaret.current = step.caret;
+        record({ type: direction, caret: captureCaret(container.current) });
+        setAnnouncement(direction === 'undo' ? 'Undone.' : 'Redone.');
+    }
+
+    // The browser's own undo (its Edit menu, or keys we didn't catch) would change a field behind the document's back.
+    const travelRef = useRef(travel);
+    travelRef.current = travel;
+    useEffect(() => {
+        const element = container.current;
+        function onBeforeInput(event: InputEvent) {
+            if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+                event.preventDefault();
+                travelRef.current(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+            }
+        }
+
+        element?.addEventListener('beforeinput', onBeforeInput);
+
+        return () => element?.removeEventListener('beforeinput', onBeforeInput);
+    }, []);
+
+    useLayoutEffect(() => {
+        const caret = pendingCaret.current;
+        if (caret) {
+            pendingCaret.current = null;
+            restoreCaret(container.current, caret);
+        }
+    });
 
     useLayoutEffect(() => {
         const target = pendingFocus.current;
@@ -306,6 +372,13 @@ export function BlockEditor({ value, onChange }: { value: Document; onChange: (d
     }
 
     function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+        const direction = historyKey(event);
+        if (direction) {
+            event.preventDefault();
+            travel(direction);
+            return;
+        }
+
         const action = blockShortcut(event);
         const wrapper = (event.target as HTMLElement).closest('[data-block]');
         const index = blocks.findIndex(({ id }) => id === wrapper?.getAttribute('data-block'));
@@ -523,7 +596,6 @@ function DropLine() {
     return <div aria-hidden className="pointer-events-none absolute inset-x-0 -top-2.5 h-0.5 rounded-full bg-accent" />;
 }
 
-const NAVIGABLE = '[data-rich-text], textarea, [data-block-frame]';
 const arrowSteps: Record<string, number> = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 };
 
 /** Whether the arrow key would leave the field: its first or last line, its start or end; a block frame always. */
