@@ -2,7 +2,7 @@ use laravel::db::seeder;
 use laravel::model::create;
 use laravel::time::ToSpan;
 
-use crate::models::{Category, Page, Post, Status, Tag, User};
+use crate::models::{Category, Menu, MenuItem, MenuItemKind, Page, Post, Status, Tag, User};
 use crate::support::blocks;
 
 /// Demo content for local development; every account's password is `password`...
@@ -91,7 +91,7 @@ pub async fn database() -> laravel::Result<()> {
         slug: "about",
     })
     .await?;
-    create!(Page::factory().published() {
+    let team = create!(Page::factory().published() {
         parent: &about,
         author: &editor,
         title: "Team",
@@ -104,6 +104,36 @@ pub async fn database() -> laravel::Result<()> {
         slug: "contact",
     })
     .await?;
+
+    let header = create!(Menu {
+        name: "Header",
+        location: "primary"
+    })
+    .await?;
+    let about_item = create!(MenuItem {
+        menu_id: header.id,
+        position: 0,
+        kind: MenuItemKind::Page,
+        target_id: about.id,
+    })
+    .await?;
+    create!(MenuItem {
+        menu_id: header.id,
+        parent_id: about_item.id,
+        position: 0,
+        kind: MenuItemKind::Page,
+        target_id: team.id,
+    })
+    .await?;
+    for (position, category) in [(1, &news), (2, &guides)] {
+        create!(MenuItem {
+            menu_id: header.id,
+            position: position,
+            kind: MenuItemKind::Category,
+            target_id: category.id,
+        })
+        .await?;
+    }
 
     Ok(())
 }
