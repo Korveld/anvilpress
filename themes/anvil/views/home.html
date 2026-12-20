@@ -1,6 +1,6 @@
 {% extends "layout" %}
 
-{% block title %}Latest posts{% endblock %}
+{% block title %}Latest posts{% if pagination.current > 1 %} - Page {{ pagination.current }}{% endif %}{% endblock %}
 
 {% block meta %}
         {%- if site.description %}

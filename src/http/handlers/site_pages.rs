@@ -1,15 +1,15 @@
 use laravel::prelude::*;
-use laravel::view::Html;
+use laravel::view::{Html, View};
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
 
-use crate::models::Page;
+use crate::models::{Page, SiteSettings};
 use crate::support::blocks;
 use crate::support::themes::{self, Template};
 
 /// A link to another page: an ancestor in the breadcrumbs or a subpage...
 #[derive(Serialize)]
-struct PageLink {
+pub struct PageLink {
     title: String,
     url: String,
 }
@@ -43,6 +43,11 @@ pub async fn show(request: Request) -> laravel::Result<Response> {
     }
     let page = trail.pop().or_abort(404)?;
 
+    // The page the home page shows has one address, the home page's...
+    if SiteSettings::current().await?.front_page_id == Some(page.id) {
+        return Ok(Redirect::to("/").permanent().into_response());
+    }
+
     let mut url = String::new();
     let breadcrumbs: Vec<PageLink> = trail
         .into_iter()
@@ -54,6 +59,19 @@ pub async fn show(request: Request) -> laravel::Result<Response> {
             }
         })
         .collect();
+
+    let template = Template::Page(&page.slug.clone());
+    Ok(render(page, trimmed, breadcrumbs, template).await?.into_response())
+}
+
+/// Renders a page found at `path` with its breadcrumbs and its published subpages...
+pub async fn render(
+    page: Page,
+    path: &str,
+    breadcrumbs: Vec<PageLink>,
+    template: Template<'_>,
+) -> laravel::Result<View> {
+    let base = path.trim_end_matches('/');
     let children: Vec<PageLink> = Page::query()
         .filter(Page::published() & Page::parent_id.eq(page.id))
         .order_by(Page::title.asc())
@@ -61,7 +79,7 @@ pub async fn show(request: Request) -> laravel::Result<Response> {
         .await?
         .into_iter()
         .map(|child| PageLink {
-            url: laravel::url::to(&format!("{trimmed}/{}", child.slug)),
+            url: laravel::url::to(&format!("{base}/{}", child.slug)),
             title: child.title,
         })
         .collect();
@@ -71,12 +89,8 @@ pub async fn show(request: Request) -> laravel::Result<Response> {
     let theme = themes::current().await?;
 
     Ok(theme
-        .view(
-            Template::Page(&page.slug),
-            data! { page, description, breadcrumbs, children },
-        )
-        .with_html("body", body)
-        .into_response())
+        .view(template, data! { page, description, breadcrumbs, children })
+        .with_html("body", body))
 }
 
 /// The decoded slugs of a path such as `/company/team`; none when a segment is empty or not UTF-8...

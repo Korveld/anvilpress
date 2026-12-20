@@ -8,12 +8,12 @@ use crate::support::themes::{self, Template};
 /// A tag's published posts, at `/tag/{slug}`...
 pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
     let tag = Tag::query().filter(Tag::slug.eq(slug)).first_or_fail().await?;
-    let posts = listings::latest_where(Post::tags.exists_where(Tag::id.eq(tag.id))).await?;
+    let feed = listings::latest_where(Post::tags.exists_where(Tag::id.eq(tag.id))).await?;
 
     let theme = themes::current().await?;
 
     Ok(theme.view(
         Template::Tag(&tag.slug),
-        data! { term => tag, taxonomy => "tag", posts },
+        data! { term => tag, taxonomy => "tag", posts => feed.posts, pagination => feed.pagination },
     ))
 }

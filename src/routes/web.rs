@@ -6,13 +6,16 @@ use laravel::session::StartSession;
 
 use crate::http::handlers::admin::{categories, pages, posts, tags, users};
 use crate::http::handlers::{admin, blog, category_archives, home, site_pages, tag_archives, theme_assets};
-use crate::http::middleware::{share_admin_context, share_site_settings};
+use crate::http::middleware::{canonical_page, share_admin_context, share_site_settings};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", home::show);
+    route.middleware(canonical_page).group(|route| {
+        route.get("/", home::show);
+        route.get("/blog", blog::index);
+        route.get("/category/{slug}", category_archives::show);
+        route.get("/tag/{slug}", tag_archives::show);
+    });
     route.get("/blog/{slug}", blog::show);
-    route.get("/category/{slug}", category_archives::show);
-    route.get("/tag/{slug}", tag_archives::show);
     // Static files need neither a session nor the site's settings, and a response without cookies can be cached...
     route
         .get("/themes/{theme}/{*path}", theme_assets::show)
@@ -34,6 +37,8 @@ pub fn routes(route: &mut Router) {
             route.put("/profile/password", admin::profile_passwords::update);
             route.get("/settings", admin::settings::edit);
             route.put("/settings", admin::settings::update);
+            route.get("/settings/reading", admin::reading_settings::edit);
+            route.put("/settings/reading", admin::reading_settings::update);
             route.get("/styleguide", admin::styleguide::show);
             route.get("/themes", admin::themes::index);
             route.post("/themes/{theme}/activation", admin::theme_activations::store);

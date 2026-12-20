@@ -1,0 +1,24 @@
+{#- Links to the other pages of a list, from `pagination`; nothing when the list fits on one page. -#}
+{%- if pagination and pagination.last > 1 %}
+    <nav class="pagination" aria-label="Pagination">
+        {%- if pagination.previous %}
+            <a class="pagination-step" href="{{ pagination.previous }}" rel="prev"><span aria-hidden="true">←</span> Newer</a>
+        {%- endif %}
+        <ul role="list">
+            {%- for link in pagination.pages %}
+                <li>
+                    {%- if link.number is none -%}
+                        <span class="pagination-gap" aria-hidden="true">…</span>
+                    {%- elif link.is_current -%}
+                        <a href="{{ link.url }}" aria-current="page"><span class="visually-hidden">Page </span>{{ link.number }}</a>
+                    {%- else -%}
+                        <a href="{{ link.url }}"><span class="visually-hidden">Page </span>{{ link.number }}</a>
+                    {%- endif -%}
+                </li>
+            {%- endfor %}
+        </ul>
+        {%- if pagination.next %}
+            <a class="pagination-step" href="{{ pagination.next }}" rel="next">Older <span aria-hidden="true">→</span></a>
+        {%- endif %}
+    </nav>
+{%- endif %}

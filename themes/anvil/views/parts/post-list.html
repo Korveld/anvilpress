@@ -5,6 +5,7 @@
             <li>{% include "parts.post-card" %}</li>
         {%- endfor %}
     </ul>
+    {% include "parts.pagination" %}
 {%- else %}
     <p class="empty">{{ empty }}</p>
 {%- endif %}

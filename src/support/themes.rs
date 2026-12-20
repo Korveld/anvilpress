@@ -90,6 +90,9 @@ pub struct NoTheme;
 /// specific template the theme has, then more general ones, and `index` last...
 #[derive(Debug, Clone, Copy)]
 pub enum Template<'a> {
+    /// The home page: the latest posts, or the page with this slug when a page is chosen in the Reading settings...
+    FrontPage(Option<&'a str>),
+    /// The list of the latest posts, on the home page or at `/blog`...
     Home,
     Single(&'a str),
     Page(&'a str),
@@ -102,6 +105,8 @@ pub enum Template<'a> {
 impl Template<'_> {
     pub fn names(self) -> Vec<String> {
         let mut names = match self {
+            Self::FrontPage(None) => vec!["front-page".to_owned(), "home".to_owned()],
+            Self::FrontPage(Some(slug)) => vec!["front-page".to_owned(), format!("page-{slug}"), "page".to_owned()],
             Self::Home => vec!["home".to_owned()],
             Self::Single(slug) => vec![format!("single-{slug}"), "single".to_owned()],
             Self::Page(slug) => vec![format!("page-{slug}"), "page".to_owned()],

@@ -5,7 +5,7 @@ use laravel::model::{model, row};
 use laravel::time::{Timestamp, fmt::strtime, tz};
 use serde::Serialize;
 
-use crate::models::User;
+use crate::models::{Page, User};
 
 /// One site-wide setting; `SiteSettings` reads and writes them all as typed fields...
 #[model]
@@ -38,6 +38,8 @@ pub const LANGUAGES: [(&str, &str); 14] = [
 /// Date formats offered as presets, in strftime syntax as the `date` filter takes it, as WordPress offers them...
 pub const DATE_FORMATS: [&str; 5] = ["%B %-d, %Y", "%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y", "%d.%m.%Y"];
 
+pub const MAX_POSTS_PER_PAGE: u64 = 100;
+
 pub const TIME_FORMATS: [&str; 3] = ["%-I:%M %P", "%-I:%M %p", "%H:%M"];
 
 /// Days a week may start on, numbered from Sunday as JavaScript and WordPress number them...
@@ -64,6 +66,11 @@ pub struct SiteSettings {
     pub week_starts_on: u8,
     /// The slug of the theme the public site renders with; `themes::active` falls back when it's gone...
     pub theme: String,
+    /// The page the home page shows, as WordPress's "a static page"; none for the latest posts. With a page there,
+    /// the posts move to `/blog`...
+    pub front_page_id: Option<u64>,
+    /// How many posts a page of the blog, an archive or the search shows...
+    pub posts_per_page: u64,
 }
 
 /// The site's time zone right now, for the settings page: both clocks and the next daylight saving change...
@@ -96,7 +103,20 @@ impl SiteSettings {
             time_format: take("time_format", TIME_FORMATS[0].to_owned()),
             week_starts_on: take("week_starts_on", "1".to_owned()).parse().unwrap_or(1).min(6),
             theme: take("theme", crate::support::themes::DEFAULT.to_owned()),
+            front_page_id: take("front_page_id", String::new()).parse().ok(),
+            posts_per_page: take("posts_per_page", "10".to_owned())
+                .parse()
+                .unwrap_or(10)
+                .clamp(1, MAX_POSTS_PER_PAGE),
         })
+    }
+
+    /// The page the home page shows, when one is chosen and it's published; otherwise the home page lists posts...
+    pub async fn front_page(&self) -> laravel::Result<Option<Page>> {
+        match self.front_page_id {
+            Some(id) => Page::query().filter(Page::id.eq(id) & Page::published()).first().await,
+            None => Ok(None),
+        }
     }
 
     /// The settings as this request first read them, for the many places one page needs them...
@@ -138,6 +158,14 @@ impl SiteSettings {
             Setting {
                 key: "theme",
                 value: &self.theme
+            },
+            Setting {
+                key: "front_page_id",
+                value: &self.front_page_id.map(|id| id.to_string()).unwrap_or_default()
+            },
+            Setting {
+                key: "posts_per_page",
+                value: &self.posts_per_page.to_string()
             },
         ]);
 

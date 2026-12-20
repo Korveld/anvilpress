@@ -12,6 +12,7 @@ pub mod profile;
 pub mod profile_passwords;
 pub mod published_pages;
 pub mod published_posts;
+pub mod reading_settings;
 pub mod restored_pages;
 pub mod restored_posts;
 pub mod sessions;

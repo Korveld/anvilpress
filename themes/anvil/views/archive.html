@@ -1,7 +1,7 @@
 {#- Categories and tags: `term` is the category or tag, `taxonomy` says which. -#}
 {% extends "layout" %}
 
-{% block title %}{{ term.name }}{% endblock %}
+{% block title %}{{ term.name }}{% if pagination.current > 1 %} - Page {{ pagination.current }}{% endif %}{% endblock %}
 
 {% block content %}
     <header class="page-header">

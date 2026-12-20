@@ -33,6 +33,8 @@
 {% block title %}Settings{% endblock %}
 
 {% block content %}
+    {% include "admin.settings.tabs" %}
+
     <form method="POST" action="{{ route("settings::update") }}" class="max-w-2xl space-y-6">
         {{ csrf_field() }}
         <input type="hidden" name="_method" value="PUT">
