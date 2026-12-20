@@ -1,6 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::head::{Head, Robots};
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
+use laravel::time::ToSpan;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
@@ -18,7 +19,9 @@ pub fn configure() -> ApplicationBuilder {
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
-            auth.session::<model::Users<User>>();
+            // "Remember me" lasts a month rather than the framework's 400 days: a lost laptop stays signed in to the
+            // admin for no longer than that...
+            auth.session::<model::Users<User>>().remember_for(30.days());
         })
         .with_services(|app| {
             // Long passwords outlast guessing better than character classes do; bcrypt stops at 72 bytes, and

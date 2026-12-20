@@ -1,5 +1,6 @@
 use app::models::User;
 use laravel::model::create;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -230,6 +231,75 @@ async fn every_role_reaches_the_dashboard(app: Application) -> laravel::Result<(
             .await
             .assert_ok()
             .assert_see_text(&user.name);
+    }
+
+    Ok(())
+}
+
+/// The `Set-Cookie` header that sets `name`...
+fn set_cookie(response: &TestResponse, name: &str) -> String {
+    response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|value| value.starts_with(&format!("{name}=")))
+        .unwrap_or_else(|| panic!("the response sets no `{name}` cookie"))
+        .to_owned()
+}
+
+fn app_on_https() -> Application {
+    app::testing::configure()
+        .with_env("APP_URL", "https://example.com")
+        .create()
+}
+
+async fn sign_in(app: &Application) -> laravel::Result<TestResponse> {
+    create!(User::factory() { email: "jane@example.com", password: "correct-horse" }).await?;
+
+    let response = app
+        .post("/admin/login")
+        .form([
+            ("email", "jane@example.com"),
+            ("password", "correct-horse"),
+            ("remember", "1"),
+        ])
+        .await;
+    response.assert_redirect_to("/admin");
+
+    Ok(response)
+}
+
+#[laravel::test]
+async fn session_cookies_stay_away_from_scripts_and_other_sites(app: Application) -> laravel::Result<()> {
+    let response = sign_in(&app).await?;
+
+    for name in ["anvilpress_session", "remember_web"] {
+        let cookie = set_cookie(&response, name).to_lowercase();
+        assert!(cookie.contains("httponly"), "{cookie}");
+        assert!(cookie.contains("samesite=lax"), "{cookie}");
+        assert!(
+            !cookie.contains("secure"),
+            "plain http can't send a secure cookie: {cookie}"
+        );
+    }
+
+    // "Remember me" lasts 30 days, not the framework's 400...
+    let remember = set_cookie(&response, "remember_web").to_lowercase();
+    assert!(
+        remember.contains(&format!("max-age={}", 30 * 24 * 60 * 60)),
+        "{remember}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = app_on_https)]
+async fn on_https_session_cookies_are_secure(app: Application) -> laravel::Result<()> {
+    let response = sign_in(&app).await?;
+
+    for name in ["anvilpress_session", "remember_web"] {
+        assert!(set_cookie(&response, name).to_lowercase().contains("secure"), "{name}");
     }
 
     Ok(())
