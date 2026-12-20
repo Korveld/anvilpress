@@ -5,7 +5,7 @@ use laravel::routing::{Action, resource};
 use laravel::session::StartSession;
 
 use crate::http::handlers::admin::{categories, pages, posts, tags, users};
-use crate::http::handlers::{admin, blog, category_archives, home, site_pages, tag_archives, theme_assets};
+use crate::http::handlers::{admin, blog, category_archives, home, search, site_pages, tag_archives, theme_assets};
 use crate::http::middleware::{canonical_page, share_admin_context, share_site_settings};
 
 pub fn routes(route: &mut Router) {
@@ -14,6 +14,7 @@ pub fn routes(route: &mut Router) {
         route.get("/blog", blog::index);
         route.get("/category/{slug}", category_archives::show);
         route.get("/tag/{slug}", tag_archives::show);
+        route.get("/search", search::index);
     });
     route.get("/blog/{slug}", blog::show);
     // Static files need neither a session nor the site's settings, and a response without cookies can be cached...

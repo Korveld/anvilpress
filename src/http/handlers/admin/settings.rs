@@ -5,6 +5,7 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::models::{DATE_FORMATS, LANGUAGES, SettingsPolicy, SiteSettings, TIME_FORMATS, User, WEEKDAYS};
+use crate::support::search;
 
 /// A format radio's value: one of the presets, or `custom` with the format in the matching `*_custom` field...
 const CUSTOM: &str = "custom";
@@ -142,6 +143,11 @@ pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redir
         invalid!(time_format_custom => "Enter a time format with known % directives, such as %H:%M.");
     };
 
+    let current = SiteSettings::load().await?;
+    if current.language != form.language {
+        search::rebuild_index(&form.language).await?;
+    }
+
     SiteSettings {
         name: form.name.trim().to_owned(),
         description: form.description.as_deref().unwrap_or_default().trim().to_owned(),
@@ -150,7 +156,7 @@ pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redir
         date_format,
         time_format,
         week_starts_on: form.week_starts_on,
-        ..SiteSettings::load().await?
+        ..current
     }
     .save()
     .await?;

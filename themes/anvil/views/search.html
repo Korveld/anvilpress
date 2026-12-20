@@ -1,0 +1,30 @@
+{% extends "layout" %}
+
+{% block title %}{{ "Search results for “" ~ search.terms ~ "”" if posts is not none else "Search" }}{% if pagination and pagination.current > 1 %} - Page {{ pagination.current }}{% endif %}{% endblock %}
+
+{% block search %}{% endblock %}
+
+{% block meta %}
+        <meta name="robots" content="noindex">
+{% endblock %}
+
+{% block content %}
+    <header class="page-header">
+        <h1 class="page-title">Search</h1>
+    </header>
+
+    <form class="search-form search-form-large" action="{{ url('/search') }}" method="get" role="search">
+        <label for="search-page-terms" class="visually-hidden">Search the site</label>
+        <input id="search-page-terms" type="search" name="q" value="{{ search.terms }}" maxlength="{{ max_terms }}" placeholder="Search posts">
+        <button type="submit">Search</button>
+    </form>
+
+    {%- if search.too_long %}
+        <p class="search-summary" role="status">Search terms can be up to {{ max_terms }} characters long. Try fewer words.</p>
+    {%- elif posts is not none %}
+        <p class="search-summary" role="status">
+            {%- if total == 1 %}One post matches{% elif total %}{{ total }} posts match{% else %}No posts match{% endif %} “{{ search.terms }}”.
+        </p>
+        {% with empty = "Try other words, or fewer of them." %}{% include "parts.post-list" %}{% endwith %}
+    {%- endif %}
+{% endblock %}

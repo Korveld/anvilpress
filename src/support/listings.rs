@@ -51,6 +51,8 @@ impl Featured {
 pub struct Feed {
     pub posts: Vec<PostCard>,
     pub pagination: Pagination,
+    /// How many posts the whole list holds, across its pages...
+    pub total: u64,
 }
 
 /// The pages of a list for a theme's pagination: numbered links with gaps, and the previous and next pages. The
@@ -132,7 +134,6 @@ pub async fn latest_where(condition: Condition) -> laravel::Result<Feed> {
     feed(Post::published() & condition).await
 }
 
-/// The page `?page=` asks for; a page past the last one isn't found...
 async fn feed(filter: Condition) -> laravel::Result<Feed> {
     let per_page = SiteSettings::current().await?.posts_per_page;
     let posts = Post::query()
@@ -141,32 +142,42 @@ async fn feed(filter: Condition) -> laravel::Result<Feed> {
         .order_by(Post::published_at.desc())
         .order_by(Post::id.desc())
         .paginate(per_page)
-        .await?
-        .with_query_string();
+        .await?;
 
-    if posts.current_page() > posts.last_page() {
-        laravel::abort!(404);
+    Feed::of(posts).await
+}
+
+impl Feed {
+    /// The cards of a page of posts loaded with their featured media and categories; a page past the last one, as
+    /// `?page=` may ask for, isn't found...
+    pub async fn of(posts: Paginator<Post>) -> laravel::Result<Self> {
+        let posts = posts.with_query_string();
+        if posts.current_page() > posts.last_page() {
+            laravel::abort!(404);
+        }
+
+        let pagination = Pagination::of(&posts);
+        let total = posts.total();
+        let mut cards = Vec::with_capacity(posts.items().len());
+        for post in posts.into_items() {
+            let featured = match &*post.featured_media {
+                Some(media) => Featured::card(media).await?,
+                None => None,
+            };
+            cards.push(PostCard {
+                summary: post.summary(),
+                featured,
+                categories: post.categories.to_vec(),
+                title: post.title,
+                slug: post.slug,
+                published_at: post.published_at,
+            });
+        }
+
+        Ok(Self {
+            posts: cards,
+            pagination,
+            total,
+        })
     }
-
-    let pagination = Pagination::of(&posts);
-    let mut cards = Vec::with_capacity(posts.items().len());
-    for post in posts.into_items() {
-        let featured = match &*post.featured_media {
-            Some(media) => Featured::card(media).await?,
-            None => None,
-        };
-        cards.push(PostCard {
-            summary: post.summary(),
-            featured,
-            categories: post.categories.to_vec(),
-            title: post.title,
-            slug: post.slug,
-            published_at: post.published_at,
-        });
-    }
-
-    Ok(Feed {
-        posts: cards,
-        pagination,
-    })
 }

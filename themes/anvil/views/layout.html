@@ -25,6 +25,13 @@
                 </div>
                 {#- The primary menu (`primary` in theme.toml) goes here once menus exist. #}
                 {%- block navigation %}{% endblock %}
+                {%- block search %}
+                <form class="search-form" action="{{ url('/search') }}" method="get" role="search">
+                    <label for="site-search" class="visually-hidden">Search the site</label>
+                    <input id="site-search" type="search" name="q" maxlength="100" placeholder="Search">
+                    <button type="submit">Search</button>
+                </form>
+                {%- endblock %}
             </div>
         </header>
 

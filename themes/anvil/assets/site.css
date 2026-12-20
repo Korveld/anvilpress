@@ -725,3 +725,79 @@ h4 {
 .pagination-step {
     gap: 0.375rem;
 }
+
+/* Search: the form in the header and on the search page */
+
+.search-form {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.search-form input {
+    width: 12rem;
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.9375rem;
+}
+
+.search-form input::placeholder {
+    color: var(--text-muted);
+}
+
+.search-form button {
+    padding: 0.5rem 0.875rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.search-form button:hover {
+    background: var(--bg-elevated);
+}
+
+.search-form-large {
+    margin-bottom: 1.5rem;
+}
+
+.search-form-large input {
+    flex: 1;
+    width: auto;
+    padding: 0.625rem 0.875rem;
+    font-size: 1rem;
+}
+
+.search-form-large button {
+    border-color: var(--accent-primary);
+    background: var(--accent-primary);
+    color: #fff;
+}
+
+.search-form-large button:hover {
+    background: var(--accent-hover);
+}
+
+.search-summary {
+    margin: 0 0 1.5rem;
+    color: var(--text-secondary);
+}
+
+@media (max-width: 30rem) {
+    .site-header .search-form {
+        width: 100%;
+    }
+
+    .site-header .search-form input {
+        flex: 1;
+        width: auto;
+    }
+}
