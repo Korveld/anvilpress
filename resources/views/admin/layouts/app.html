@@ -9,6 +9,7 @@
     ["Categories", "/admin/categories", "folder", false, can_manage_terms],
     ["Tags", "/admin/tags", "tags", false, can_manage_terms],
     ["Media", "/admin/media", "image", false, true],
+    ["Themes", "/admin/themes", "paintbrush", false, can_manage_appearance],
     ["Users", "/admin/users", "users", false, can_manage_users],
     ["Settings", "/admin/settings", "settings", false, can_manage_settings],
     ["Styleguide", "/admin/styleguide", "palette", false, true],
@@ -66,13 +67,13 @@
 
                     <div class="flex items-center gap-3">
                         <div x-data="themeSwitcher" role="group" aria-label="Theme" class="flex rounded-md border border-line-strong p-0.5">
-                            {%- for theme in [["system", "System theme", "monitor"], ["light", "Light theme", "sun"], ["dark", "Dark theme", "moon"]] %}
+                            {%- for scheme in [["system", "System theme", "monitor"], ["light", "Light theme", "sun"], ["dark", "Dark theme", "moon"]] %}
                                 <button type="button"
-                                        title="{{ theme[1] }}"
-                                        aria-label="{{ theme[1] }}"
-                                        x-on:click="choose('{{ theme[0] }}')"
-                                        x-bind:aria-pressed="isActive('{{ theme[0] }}')"
-                                        class="rounded p-1.5 text-fg-muted hover:text-fg aria-pressed:bg-elevated aria-pressed:text-fg">{{ icon(theme[2]) }}</button>
+                                        title="{{ scheme[1] }}"
+                                        aria-label="{{ scheme[1] }}"
+                                        x-on:click="choose('{{ scheme[0] }}')"
+                                        x-bind:aria-pressed="isActive('{{ scheme[0] }}')"
+                                        class="rounded p-1.5 text-fg-muted hover:text-fg aria-pressed:bg-elevated aria-pressed:text-fg">{{ icon(scheme[2]) }}</button>
                             {%- endfor %}
                         </div>
                         {%- block actions %}{% endblock %}

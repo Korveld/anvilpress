@@ -27,7 +27,7 @@ async fn a_published_post_is_shown_by_its_slug(app: Application) -> laravel::Res
     app.get("/blog/hello-anvilpress")
         .await
         .assert_ok()
-        .assert_view_is("blog.show")
+        .assert_view_is("anvil::single")
         .assert_see_html("<title>Hello, AnvilPress - ")
         .assert_see_html("<h1>Hello, AnvilPress</h1>")
         .assert_see("Jane Doe")

@@ -62,6 +62,8 @@ pub struct SiteSettings {
     pub time_format: String,
     /// 0 for Sunday through 6 for Saturday; themes use it for calendars...
     pub week_starts_on: u8,
+    /// The slug of the theme the public site renders with; `themes::active` falls back when it's gone...
+    pub theme: String,
 }
 
 /// The site's time zone right now, for the settings page: both clocks and the next daylight saving change...
@@ -93,7 +95,14 @@ impl SiteSettings {
             date_format: take("date_format", DATE_FORMATS[0].to_owned()),
             time_format: take("time_format", TIME_FORMATS[0].to_owned()),
             week_starts_on: take("week_starts_on", "1".to_owned()).parse().unwrap_or(1).min(6),
+            theme: take("theme", crate::support::themes::DEFAULT.to_owned()),
         })
+    }
+
+    /// The settings as this request first read them, for the many places one page needs them...
+    #[laravel::once]
+    pub async fn current() -> laravel::Result<Self> {
+        Self::load().await
     }
 
     pub async fn save(&self) -> laravel::Result<()> {
@@ -125,6 +134,10 @@ impl SiteSettings {
             Setting {
                 key: "week_starts_on",
                 value: &self.week_starts_on.to_string()
+            },
+            Setting {
+                key: "theme",
+                value: &self.theme
             },
         ]);
 
@@ -199,6 +212,16 @@ pub struct SettingsPolicy;
 
 #[policy]
 impl SettingsPolicy {
+    pub fn manage(user: &User) -> bool {
+        user.is_admin()
+    }
+}
+
+/// Themes and menus change the whole site, so only admins manage them, as WordPress's `edit_theme_options`...
+pub struct AppearancePolicy;
+
+#[policy]
+impl AppearancePolicy {
     pub fn manage(user: &User) -> bool {
         user.is_admin()
     }

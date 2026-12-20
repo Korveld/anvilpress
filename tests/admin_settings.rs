@@ -11,6 +11,7 @@ async fn save_settings(name: &str, description: &str, language: &str, timezone: 
         date_format: "%B %-d, %Y".to_owned(),
         time_format: "%-I:%M %P".to_owned(),
         week_starts_on: 1,
+        ..SiteSettings::load().await?
     }
     .save()
     .await

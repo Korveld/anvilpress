@@ -1,0 +1,9 @@
+name = "Anvil"
+version = "0.0.5"
+author = "The AnvilPress contributors"
+license = "AGPL-3.0-or-later"
+description = "The base theme of AnvilPress: a minimal blog in the AnvilPress style."
+
+[[menus]]
+location = "primary"
+name = "Primary menu"

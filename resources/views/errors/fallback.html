@@ -1,0 +1,22 @@
+{#- The error page when no theme can draw one: plain, self-contained, and safe without the site's settings. -#}
+<!DOCTYPE html>
+<html lang="{{ site.language if site else "en" }}">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="robots" content="noindex">
+        <title>{{ status }} {{ message }}{% if site %} - {{ site.name }}{% endif %}</title>
+        <style>
+            :root { color-scheme: light dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
+            body { display: grid; min-height: 100vh; margin: 0; place-content: center; text-align: center; }
+            h1 { margin: 0; font-size: 4rem; color: #e43717; }
+        </style>
+    </head>
+    <body>
+        <main>
+            <h1>{{ status }}</h1>
+            <p>{{ message }}</p>
+            <p><a href="{{ url('/') }}">Go to the home page</a></p>
+        </main>
+    </body>
+</html>

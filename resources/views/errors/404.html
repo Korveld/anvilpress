@@ -1,0 +1,3 @@
+{#- A missing page renders with the active theme: its `404`, or its `index`. -#}
+{%- set template = theme_template("404", "index") if theme else none -%}
+{%- if template %}{% include template %}{% else %}{% include "errors.fallback" %}{% endif -%}

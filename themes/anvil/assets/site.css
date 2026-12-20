@@ -1,0 +1,17 @@
+/* Anvil: the base theme's styles. The full design arrives with the base theme (stage 4.2). */
+:root {
+    color-scheme: light dark;
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    line-height: 1.6;
+}
+
+body {
+    max-width: 42rem;
+    margin: 0 auto;
+    padding: 2rem 1rem;
+}
+
+.featured-image {
+    max-width: 100%;
+    height: auto;
+}

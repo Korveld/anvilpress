@@ -1,15 +1,22 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::LimitUploads;
+use laravel::http::middleware::{LimitUploads, PreventRequestForgery};
 use laravel::prelude::*;
 use laravel::routing::{Action, resource};
+use laravel::session::StartSession;
 
 use crate::http::handlers::admin::{categories, pages, posts, tags, users};
-use crate::http::handlers::{admin, blog, home};
-use crate::http::middleware::share_admin_context;
+use crate::http::handlers::{admin, blog, home, theme_assets};
+use crate::http::middleware::{share_admin_context, share_site_settings};
 
 pub fn routes(route: &mut Router) {
     route.get("/", home::show);
     route.get("/blog/{slug}", blog::show);
+    // Static files need neither a session nor the site's settings, and a response without cookies can be cached...
+    route
+        .get("/themes/{theme}/{*path}", theme_assets::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>()
+        .without_middleware::<share_site_settings>();
 
     route.prefix("/admin").group(|route| {
         route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -26,6 +33,9 @@ pub fn routes(route: &mut Router) {
             route.get("/settings", admin::settings::edit);
             route.put("/settings", admin::settings::update);
             route.get("/styleguide", admin::styleguide::show);
+            route.get("/themes", admin::themes::index);
+            route.post("/themes/{theme}/activation", admin::theme_activations::store);
+            route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);
 
             resource!(posts).except([Action::Show]);
             route.post("/posts/{post}/publication", admin::published_posts::store);

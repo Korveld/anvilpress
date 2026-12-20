@@ -1,0 +1,21 @@
+{#- The last template of the hierarchy: anything the theme has no more specific template for renders here. -#}
+{% extends "layout" %}
+
+{% block title %}{{ post.title if post else site.name }}{% endblock %}
+
+{% block content %}
+    {%- if post %}
+        <article>
+            <h1>{{ post.title }}</h1>
+            <div class="content">{{ body }}</div>
+        </article>
+    {%- elif posts %}
+        <ul>
+            {%- for post in posts %}
+                <li><a href="{{ route("blog::show", post.slug) }}">{{ post.title }}</a></li>
+            {%- endfor %}
+        </ul>
+    {%- else %}
+        <p>Nothing here yet.</p>
+    {%- endif %}
+{% endblock %}

@@ -7,7 +7,7 @@ pub struct HandleInertiaRequests;
 
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
-        let site = SiteSettings::load().await?;
+        let site = SiteSettings::current().await?;
 
         Ok(props! {
             name => site.name,
@@ -15,9 +15,5 @@ impl inertia::Middleware for HandleInertiaRequests {
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
             error => request.session().ok().and_then(|session| session.get::<String>("error")),
         })
-    }
-
-    fn error_page(&self) -> Option<&str> {
-        Some("Error")
     }
 }

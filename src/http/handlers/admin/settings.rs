@@ -150,6 +150,7 @@ pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redir
         date_format,
         time_format,
         week_starts_on: form.week_starts_on,
+        ..SiteSettings::load().await?
     }
     .save()
     .await?;

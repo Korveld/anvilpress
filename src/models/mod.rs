@@ -11,7 +11,8 @@ pub use media::{Media, MediaFactory, MediaFolder, MediaFolderFactory, MediaFolde
 pub use page::{Page, PageFactory, PagePolicy, RESERVED_SLUGS};
 pub use post::{Post, PostFactory, PostPolicy, Status};
 pub use setting::{
-    DATE_FORMATS, LANGUAGES, Setting, SettingsPolicy, SiteSettings, TIME_FORMATS, TimezoneNow, WEEKDAYS,
+    AppearancePolicy, DATE_FORMATS, LANGUAGES, Setting, SettingsPolicy, SiteSettings, TIME_FORMATS, TimezoneNow,
+    WEEKDAYS,
 };
 pub use tag::{Tag, TagFactory, TagPolicy};
 pub use user::{Role, User, UserFactory, UserPolicy};

@@ -1,0 +1,12 @@
+{% extends "layout" %}
+
+{% block title %}Page not found{% endblock %}
+
+{% block meta %}
+        <meta name="robots" content="noindex">
+{% endblock %}
+
+{% block content %}
+    <h1>Page not found</h1>
+    <p>Nothing lives at this address. Try the <a href="{{ url('/') }}">home page</a>.</p>
+{% endblock %}

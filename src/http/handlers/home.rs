@@ -2,6 +2,7 @@ use laravel::prelude::*;
 use laravel::view::View;
 
 use crate::models::Post;
+use crate::support::themes::{self, Template};
 
 pub async fn show() -> laravel::Result<View> {
     let posts = Post::query()
@@ -12,5 +13,5 @@ pub async fn show() -> laravel::Result<View> {
         .get()
         .await?;
 
-    Ok(view("home", data! { posts }))
+    Ok(themes::current().await?.view(Template::Home, data! { posts }))
 }

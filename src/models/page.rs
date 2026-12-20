@@ -49,6 +49,7 @@ pub const RESERVED_SLUGS: &[&str] = &[
     "search",
     "storage",
     "tag",
+    "themes",
     "up",
 ];
 

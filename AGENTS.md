@@ -13,7 +13,8 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — Database migrations.
-- `resources/views/` — MiniJinja views: admin panel layouts, pages, components (macros) and htmx fragments.
+- `resources/views/` — MiniJinja views: admin panel layouts, pages, components (macros) and htmx fragments, and the error pages that hand over to the theme.
+- `themes/{slug}/` — Public site themes: `theme.toml`, `views/`, `assets/`, `screenshot.png`. `anvil` is the base theme.
 - `resources/js/pages/` — Inertia React page components (the content editor only).
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
@@ -32,8 +33,9 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 
 ## Templates: MiniJinja first, Inertia only for the editor
 
-- Render admin and public pages with `view(...)` and MiniJinja templates under `resources/views/`. Do not add Inertia pages or `inertia::render` calls except for the content editor. This overrides the Inertia-first examples in the framework docs and skills.
+- Render admin pages with `view(...)` and MiniJinja templates under `resources/views/`, public pages with the active theme (below). Do not add Inertia pages or `inertia::render` calls except for the content editor. This overrides the Inertia-first examples in the framework docs and skills.
 - Build reusable UI as MiniJinja macros (`attributes(attrs).merge(...)`), and share layouts through `{% extends %}`.
+- The public site renders only through the active theme (`support::themes`): get it with `themes::current()` and render with `theme.view(Template::…, data)`, which picks the most specific template the theme has (`single-{slug}` → `single` → `index`, as WordPress's template hierarchy). Never add public templates to `resources/views/`. A theme's templates name their siblings without the namespace (`{% extends "layout" %}`); `theme_asset("site.css")` links a file from its `assets/`. Themes are found when the application starts; tests also load the fixture themes in `tests/fixtures/themes/` (`THEMES_PATHS` in `src/testing.rs`).
 - Admin pages extend `admin.layouts.app` and use the components in `resources/views/admin/components/ui.html` (buttons, fields, table, badges, pagination, alerts, confirm dialog, stat cards). Show every new component on the styleguide page (`/admin/styleguide`).
 - Style with the palette tokens from `resources/css/admin.css` (`bg-surface`, `text-fg-secondary`, `border-line`, `bg-accent`, `text-success`, …), never raw colours, so both themes keep working.
 - The content editor (`resources/js/pages/Editor.tsx`, shared by posts and pages through its `kind` prop) is the only Inertia page. Its root view loads the same `admin.css`, so React components use the same palette tokens; shared React pieces live in `resources/js/components/`. Actions that end on a MiniJinja page (moving to the trash, deleting for good, going back to the list) use plain forms and links, since an Inertia visit can't show a server-rendered page.

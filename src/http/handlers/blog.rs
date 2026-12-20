@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::models::{Media, Post};
 use crate::support::blocks;
+use crate::support::themes::{self, Template};
 
 /// The post's featured image: `url` is absolute, as link previews need...
 #[derive(Serialize)]
@@ -36,5 +37,12 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
     let description = post.summary();
     let canonical_url = route!(show, &post.slug)?;
 
-    Ok(view("blog.show", data! { post, description, featured, canonical_url }).with_html("body", body))
+    let theme = themes::current().await?;
+
+    Ok(theme
+        .view(
+            Template::Single(&post.slug),
+            data! { post, description, featured, canonical_url },
+        )
+        .with_html("body", body))
 }
