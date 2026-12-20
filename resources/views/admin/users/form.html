@@ -32,7 +32,7 @@
                     <p class="text-sm text-fg-secondary">Change your password on <a href="{{ route("profile::edit") }}" class="font-medium text-accent-fg hover:underline">your profile</a>.</p>
                 {%- else %}
                     {{ ui.input("password", "New password" if target else "Password", type="password",
-                        hint="Leave empty to keep the current one. Setting a new one signs the user out everywhere." if target else "At least 8 characters.",
+                        hint="Leave empty to keep the current one. Setting a new one signs the user out everywhere." if target else "At least 12 characters.",
                         attrs={"autocomplete": "new-password", "required": true if not target else none}) }}
                     {{ ui.input("password_confirmation", "Repeat the password", type="password", attrs={"autocomplete": "new-password", "required": true if not target else none}) }}
                 {%- endif %}

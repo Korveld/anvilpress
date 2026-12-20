@@ -1,6 +1,7 @@
 pub mod blocks;
 pub mod files;
 pub mod listings;
+pub mod lockout;
 pub mod markdown;
 pub mod menus;
 pub mod page_cache;

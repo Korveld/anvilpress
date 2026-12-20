@@ -20,7 +20,7 @@
                 {{ csrf_field() }}
                 <input type="hidden" name="_method" value="PUT">
                 {{ ui.input("current_password", "Current password", type="password", attrs={"required": true, "autocomplete": "current-password"}) }}
-                {{ ui.input("password", "New password", type="password", hint="At least 8 characters. You stay signed in here and are signed out everywhere else.", attrs={"required": true, "autocomplete": "new-password"}) }}
+                {{ ui.input("password", "New password", type="password", hint="At least 12 characters. You stay signed in here and are signed out everywhere else.", attrs={"required": true, "autocomplete": "new-password"}) }}
                 {{ ui.input("password_confirmation", "Repeat the new password", type="password", attrs={"required": true, "autocomplete": "new-password"}) }}
                 {{ ui.button("Change password", attrs={"type": "submit"}) }}
             </form>

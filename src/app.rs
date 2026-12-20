@@ -1,6 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::head::{Head, Robots};
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
+use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
@@ -19,7 +20,12 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
-        .with_services(themes::register)
+        .with_services(|app| {
+            // Long passwords outlast guessing better than character classes do; bcrypt stops at 72 bytes, and
+            // `Password` already rejects anything longer...
+            app.instance(PasswordRule::min(12));
+            themes::register(app);
+        })
         .booted(async |app| {
             themes::report_broken(&*app.resolve::<Themes>().await?);
 

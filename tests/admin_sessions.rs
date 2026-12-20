@@ -137,6 +137,73 @@ async fn login_attempts_are_throttled(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Fails to sign in as `email` from a new address each time, so only the account lock can stop the guesses...
+async fn fail_from_many_addresses(app: &Application, email: &str, times: u8) {
+    for n in 0..times {
+        app.post("/admin/login")
+            .with_ip([203, 0, 113, n])
+            .form([("email", email), ("password", "wrong-horse")])
+            .await
+            .assert_guest();
+    }
+}
+
+#[laravel::test]
+async fn ten_failures_from_any_address_lock_the_account(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { email: "jane@example.com", password: "correct-horse" }).await?;
+
+    fail_from_many_addresses(&app, "jane@example.com", 10).await;
+
+    app.post("/admin/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("email", "JANE@example.com"), ("password", "correct-horse")])
+        .await
+        .assert_invalid_messages(&[(
+            "email",
+            "Too many failed sign-ins for this account. Try again in 6 minutes.",
+        )])
+        .assert_guest();
+
+    app.travel(6.minutes());
+
+    app.post("/admin/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("email", "jane@example.com"), ("password", "correct-horse")])
+        .await
+        .assert_redirect_to("/admin")
+        .assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn addresses_without_an_account_lock_the_same_way(app: Application) {
+    fail_from_many_addresses(&app, "nobody@example.com", 10).await;
+
+    app.post("/admin/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("email", "nobody@example.com"), ("password", "anything")])
+        .await
+        .assert_invalid_messages(&[("email", "Too many failed sign-ins for this account.")]);
+}
+
+#[laravel::test]
+async fn signing_in_forgets_earlier_failures(app: Application) -> laravel::Result<()> {
+    create!(User::factory() { email: "jane@example.com", password: "correct-horse" }).await?;
+
+    for _ in 0..2 {
+        fail_from_many_addresses(&app, "jane@example.com", 9).await;
+
+        app.post("/admin/login")
+            .with_ip([198, 51, 100, 1])
+            .form([("email", "jane@example.com"), ("password", "correct-horse")])
+            .await
+            .assert_redirect_to("/admin");
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn users_can_sign_out(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;

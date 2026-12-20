@@ -1,4 +1,5 @@
 use app::models::{Media, Page, Post, Role, User};
+use laravel::model::update;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -21,8 +22,8 @@ async fn only_admins_manage_users(app: Application) -> laravel::Result<()> {
                 ("name", "Sneaky"),
                 ("email", "sneaky@example.com"),
                 ("role", "admin"),
-                ("password", "password123"),
-                ("password_confirmation", "password123"),
+                ("password", "correct horse battery"),
+                ("password_confirmation", "correct horse battery"),
             ])
             .await
             .assert_forbidden();
@@ -440,6 +441,69 @@ async fn changing_your_password_needs_the_current_one(app: Application) -> larav
         .form([("email", author.email.as_str()), ("password", "brand new pass")])
         .await
         .assert_redirect_to("/admin");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn new_passwords_are_twelve_characters_to_seventy_two_bytes(app: Application) -> laravel::Result<()> {
+    let mut author = User::factory().create().await?;
+
+    for (password, valid) in [
+        ("elevenchars", false),
+        ("twelve chars", true),
+        (&"x".repeat(72), true),
+        (&"x".repeat(73), false),
+        (&"й".repeat(37), false),
+    ] {
+        let response = app
+            .put("/admin/profile/password")
+            .acting_as(&author)
+            .form([
+                ("current_password", "password"),
+                ("password", password),
+                ("password_confirmation", password),
+            ])
+            .await;
+
+        if valid {
+            response.assert_valid(&["password"]);
+            update!(author { password: "password" }).await?;
+        } else {
+            response.assert_invalid(&["password"]);
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_password_set_by_an_admin_signs_the_user_out(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let author = User::factory().create().await?;
+
+    let signed_in = app
+        .post("/admin/login")
+        .form([("email", author.email.as_str()), ("password", "password")])
+        .await;
+    signed_in.assert_redirect_to("/admin");
+
+    app.put(format!("/admin/users/{}", author.id))
+        .acting_as(&admin)
+        .form([
+            ("name", author.name.as_str()),
+            ("email", author.email.as_str()),
+            ("role", "author"),
+            ("password", "brand new pass"),
+            ("password_confirmation", "brand new pass"),
+        ])
+        .await
+        .assert_redirect_to(format!("/admin/users/{}/edit", author.id));
+
+    app.get("/admin")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_redirect_to("/admin/login");
 
     Ok(())
 }

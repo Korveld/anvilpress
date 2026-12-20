@@ -2,10 +2,12 @@ use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::prelude::*;
 use laravel::rate_limit::Limit;
+use laravel::validation::invalid;
 use laravel::view::View;
 
 use crate::http::handlers::admin::dashboard;
 use crate::models::User;
+use crate::support::lockout;
 
 #[laravel::input]
 #[validate(anyone)]
@@ -25,6 +27,11 @@ pub async fn create() -> View {
 }
 
 pub async fn store(auth: Auth<User>, Valid(form): Valid<Login>) -> laravel::Result<Redirect> {
+    // Even the right password waits out the lock: a guesser who hit it mustn't learn that a guess was right...
+    if let Some(remaining) = lockout::remaining(&form.email).await? {
+        invalid!(email => lockout::message(remaining));
+    }
+
     auth.attempt(&form.email, &form.password)
         .remember(form.remember)
         .throttle(Limit::per_minute(5))
