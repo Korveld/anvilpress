@@ -4,7 +4,9 @@ use laravel::validation::invalid;
 use laravel::view::View;
 use serde::Serialize;
 
+use crate::config::page_cache::PageCache;
 use crate::models::{DATE_FORMATS, LANGUAGES, SettingsPolicy, SiteSettings, TIME_FORMATS, User, WEEKDAYS};
+use crate::support::search;
 
 /// A format radio's value: one of the presets, or `custom` with the format in the matching `*_custom` field...
 const CUSTOM: &str = "custom";
@@ -92,6 +94,9 @@ pub async fn edit(Authenticated(user): Authenticated<User>, request: Request) ->
     let time_is_custom = !TIME_FORMATS.contains(&settings.time_format.as_str());
 
     let clock = settings.timezone_now()?;
+    let page_cache = laravel::config().section::<PageCache>().clone();
+    let page_cache_minutes = page_cache.ttl.as_secs() / 60;
+    let page_cache_enabled = page_cache.enabled;
     let languages: Vec<(&str, &str)> = LANGUAGES.to_vec();
     let timezones: Vec<(String, String)> = SiteSettings::timezones()
         .into_iter()
@@ -117,6 +122,8 @@ pub async fn edit(Authenticated(user): Authenticated<User>, request: Request) ->
             date_preview,
             time_preview,
             weekdays,
+            page_cache_enabled,
+            page_cache_minutes,
         },
     ))
 }
@@ -142,6 +149,11 @@ pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redir
         invalid!(time_format_custom => "Enter a time format with known % directives, such as %H:%M.");
     };
 
+    let current = SiteSettings::load().await?;
+    if current.language != form.language {
+        search::rebuild_index(&form.language).await?;
+    }
+
     SiteSettings {
         name: form.name.trim().to_owned(),
         description: form.description.as_deref().unwrap_or_default().trim().to_owned(),
@@ -150,6 +162,7 @@ pub async fn update(Valid(form): Valid<UpdateSettings>) -> laravel::Result<Redir
         date_format,
         time_format,
         week_starts_on: form.week_starts_on,
+        ..current
     }
     .save()
     .await?;

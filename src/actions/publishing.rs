@@ -1,6 +1,7 @@
 use laravel::model::update;
 
 use crate::models::{Page, Post, Status};
+use crate::support::page_cache;
 
 /// Publishes every scheduled post and page whose date has come; returns how many changed...
 pub async fn publish_due() -> laravel::Result<u64> {
@@ -24,6 +25,10 @@ pub async fn publish_due() -> laravel::Result<u64> {
         }
     )
     .await?;
+
+    if posts + pages > 0 {
+        page_cache::flush().await?;
+    }
 
     Ok(posts + pages)
 }

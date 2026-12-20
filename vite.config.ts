@@ -18,7 +18,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        ignorePatterns: ['**/*.md', 'resources/views/**', 'themes/*/views/**', 'tests/fixtures/**'],
     },
     plugins: lazyPlugins(() =>
         testing
@@ -26,7 +26,7 @@ export default defineConfig(({ isSsrBuild }) => ({
             : [
                   laravel({
                       input: ['resources/js/app.tsx', 'resources/css/admin.css', 'resources/js/admin.ts'],
-                      refresh: ['resources/views/**'],
+                      refresh: ['resources/views/**', 'themes/**'],
                       detectTls: false,
                   }),
                   inertia(),

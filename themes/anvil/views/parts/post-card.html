@@ -1,0 +1,22 @@
+{#- One post in a list: `post` is a card with its cover, date, summary and categories. -#}
+<article class="card{% if post.featured %} card-with-cover{% endif %}">
+    {%- if post.featured %}
+        <a class="card-cover" href="{{ route("blog::show", post.slug) }}" tabindex="-1" aria-hidden="true">
+            <img src="{{ post.featured.url }}" alt="" {% if post.featured.width %}width="{{ post.featured.width }}" height="{{ post.featured.height }}"{% endif %} loading="lazy">
+        </a>
+    {%- endif %}
+    <div class="card-body">
+        {%- if post.categories %}
+            <p class="kicker">
+                {%- for category in post.categories %}
+                    <a href="{{ route("category_archives::show", category.slug) }}">{{ category.name }}</a>{% if not loop.last %}, {% endif %}
+                {%- endfor %}
+            </p>
+        {%- endif %}
+        <h2 class="card-title"><a href="{{ route("blog::show", post.slug) }}">{{ post.title }}</a></h2>
+        <p class="meta"><time datetime="{{ post.published_at }}">{{ post.published_at|date(site.date_format, tz=site.timezone) }}</time></p>
+        {%- if post.summary %}
+            <p class="card-summary">{{ post.summary }}</p>
+        {%- endif %}
+    </div>
+</article>

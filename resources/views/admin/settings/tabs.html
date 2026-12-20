@@ -1,0 +1,8 @@
+{#- The settings sections, above each settings page's form. -#}
+<nav aria-label="Settings sections" class="flex gap-1 border-b border-line">
+    {%- for tab in [["General", route("settings::edit")], ["Reading", route("reading_settings::edit")]] %}
+        {%- set active = url(current_path) == tab[1] %}
+        <a href="{{ tab[1] }}" {% if active %}aria-current="page"{% endif %}
+           class="-mb-px border-b-2 px-3 py-2 text-sm font-medium {{ "border-brand text-fg" if active else "border-transparent text-fg-secondary hover:text-fg" }}">{{ tab[0] }}</a>
+    {%- endfor %}
+</nav>

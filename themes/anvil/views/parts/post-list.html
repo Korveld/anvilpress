@@ -1,0 +1,11 @@
+{#- `posts` as cards, or `empty` when there are none. -#}
+{%- if posts %}
+    <ul class="post-list" role="list">
+        {%- for post in posts %}
+            <li>{% include "parts.post-card" %}</li>
+        {%- endfor %}
+    </ul>
+    {% include "parts.pagination" %}
+{%- else %}
+    <p class="empty">{{ empty }}</p>
+{%- endif %}

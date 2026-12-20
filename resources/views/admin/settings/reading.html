@@ -1,0 +1,47 @@
+{% extends "admin.layouts.app" %}
+
+{% block title %}Reading settings{% endblock %}
+
+{% block content %}
+    {% include "admin.settings.tabs" %}
+
+    <form method="POST" action="{{ route("reading_settings::update") }}" class="max-w-2xl space-y-6">
+        {{ csrf_field() }}
+        <input type="hidden" name="_method" value="PUT">
+
+        {% call ui.card("Home page") %}
+            {%- set shows = old("front_page", "page" if settings.front_page_id else "posts") %}
+            <fieldset class="space-y-4" x-data="{ shows: {{ shows|js }} }">
+                <legend class="mb-1 text-sm font-medium text-fg">Your home page shows</legend>
+                <label class="flex items-center gap-3 text-sm text-fg">
+                    <input type="radio" name="front_page" value="posts" x-model="shows" {% if shows == "posts" %}checked{% endif %} class="size-4 accent-accent">
+                    Your latest posts
+                </label>
+                <label class="flex items-center gap-3 text-sm text-fg">
+                    <input type="radio" name="front_page" value="page" x-model="shows" {% if shows == "page" %}checked{% endif %} class="size-4 accent-accent">
+                    A page; the posts move to <code class="rounded bg-elevated px-1.5 py-0.5">/blog</code>
+                </label>
+                <div class="pl-7" x-show="shows === 'page'" x-cloak>
+                    {%- if pages %}
+                        {{ ui.select("front_page_id", "Home page", [["", "Choose a page"]] + pages, selected=settings.front_page_id|string if settings.front_page_id else "", hint="Only published pages can be the home page.") }}
+                    {%- else %}
+                        <p class="text-sm text-fg-secondary">Publish a page first, then choose it here.</p>
+                    {%- endif %}
+                </div>
+            </fieldset>
+        {% endcall %}
+
+        {% call ui.card("Lists of posts") %}
+            <div class="space-y-4">
+                {{ ui.input("posts_per_page", "Posts per page", value=settings.posts_per_page, type="number", hint="On the blog, in categories and tags, in search results and in the feed.", attrs={"required": true, "min": 1, "max": max_posts_per_page, "class": "max-w-32"}) }}
+                {{ ui.checkbox("feed_full_text", "Put each post's full text in the feed", checked=settings.feed_full_text, hint="Otherwise the feed carries a summary, and readers open the post on the site.") }}
+            </div>
+        {% endcall %}
+
+        {% call ui.card("Search engines") %}
+            {{ ui.checkbox("discourage_search_engines", "Discourage search engines from indexing this site", checked=settings.discourage_search_engines, hint="Asks them to leave every page out, closes robots.txt and removes the sitemap. It's a request: not every search engine honors it.") }}
+        {% endcall %}
+
+        {{ ui.button("Save settings", attrs={"type": "submit"}) }}
+    </form>
+{% endblock %}

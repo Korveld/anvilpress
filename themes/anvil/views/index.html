@@ -1,0 +1,13 @@
+{#- The last template of the hierarchy: anything the theme has no more specific template for renders here. -#}
+{% extends "layout" %}
+
+{% block content %}
+    {%- if post %}
+        <article class="entry">
+            <header class="entry-header"><h1>{{ post.title }}</h1></header>
+            <div class="content">{{ body }}</div>
+        </article>
+    {%- else %}
+        {% with empty = "Nothing here yet." %}{% include "parts.post-list" %}{% endwith %}
+    {%- endif %}
+{% endblock %}

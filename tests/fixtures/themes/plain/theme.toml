@@ -1,0 +1,5 @@
+name = "Plain"
+version = "1.0.0"
+author = "Tests"
+license = "MIT"
+description = "A theme for the tests: an index and little else."

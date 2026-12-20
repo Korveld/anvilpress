@@ -1,9 +1,12 @@
+use std::collections::{HashMap, HashSet};
+
 use laravel::auth::policy;
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::{Timestamp, ToSpan};
 
-use crate::models::{Status, User};
+use crate::models::post::shorten;
+use crate::models::{SiteSettings, Status, User};
 use crate::support::blocks::{self, Document};
 
 #[model]
@@ -49,6 +52,7 @@ pub const RESERVED_SLUGS: &[&str] = &[
     "search",
     "storage",
     "tag",
+    "themes",
     "up",
 ];
 
@@ -67,6 +71,72 @@ impl Page {
 
     pub fn is_trashed(&self) -> bool {
         self.deleted_at.is_some()
+    }
+
+    /// The page's address: its ancestors' slugs from the root, then its own, as `/company/team`...
+    pub async fn path(&self) -> laravel::Result<String> {
+        let mut slugs = vec![self.slug.clone()];
+        let mut seen = HashSet::from([self.id]);
+        let mut next = self.parent_id;
+
+        while let Some(id) = next.filter(|id| seen.insert(*id)) {
+            let Some(parent) = Page::find(id).await? else {
+                break;
+            };
+            next = parent.parent_id;
+            slugs.push(parent.slug);
+        }
+
+        slugs.reverse();
+
+        Ok(format!("/{}", slugs.join("/")))
+    }
+
+    /// Every page the site shows, by id, with its path: published, under published pages only. The page the home
+    /// page shows is at `/`...
+    pub async fn published_paths() -> laravel::Result<HashMap<u64, (Page, String)>> {
+        let pages: HashMap<u64, Page> = Page::query()
+            .filter(Page::published())
+            .get()
+            .await?
+            .into_iter()
+            .map(|page| (page.id, page))
+            .collect();
+        let front_page = SiteSettings::current().await?.front_page_id;
+
+        let mut paths = HashMap::with_capacity(pages.len());
+        for page in pages.values() {
+            let mut slugs = vec![page.slug.as_str()];
+            let mut next = page.parent_id;
+            let mut reachable = true;
+            while let Some(id) = next {
+                // A missing parent isn't published; the length check stops at a loop of parents...
+                let Some(parent) = pages.get(&id).filter(|_| slugs.len() <= pages.len()) else {
+                    reachable = false;
+                    break;
+                };
+                slugs.push(&parent.slug);
+                next = parent.parent_id;
+            }
+            if !reachable {
+                continue;
+            }
+
+            slugs.reverse();
+            let path = if front_page == Some(page.id) {
+                "/".to_owned()
+            } else {
+                format!("/{}", slugs.join("/"))
+            };
+            paths.insert(page.id, (page.clone(), path));
+        }
+
+        Ok(paths)
+    }
+
+    /// The start of the content as plain text, for the meta description...
+    pub fn summary(&self) -> String {
+        shorten(blocks::to_plain_text(&self.content))
     }
 }
 

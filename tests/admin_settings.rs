@@ -11,6 +11,7 @@ async fn save_settings(name: &str, description: &str, language: &str, timezone: 
         date_format: "%B %-d, %Y".to_owned(),
         time_format: "%-I:%M %P".to_owned(),
         week_starts_on: 1,
+        ..SiteSettings::load().await?
     }
     .save()
     .await
@@ -206,7 +207,7 @@ async fn the_site_uses_its_name_language_and_description(app: Application) -> la
         .await
         .assert_ok()
         .assert_see_html(r#"<html lang="de">"#)
-        .assert_see_html("<title>Latest posts - Forge Notes</title>")
+        .assert_see_html("<title>Forge Notes – Notes from the forge.</title>")
         .assert_see_html(r#"<meta name="description" content="Notes from the forge.">"#)
         .assert_see_text("Notes from the forge.");
     app.get("/blog/hello")

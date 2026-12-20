@@ -205,7 +205,6 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
         })
         .collect();
 
-    // Pages get their public address in stage 4, when the site starts serving them...
     let urls = match &page {
         Some(page) => EditorUrls {
             index: route!(index)?,
@@ -217,7 +216,7 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
             restoration: Some(route!(restored_pages::store, page)?),
             trash: Some(route!(destroy, page)?),
             delete_forever: Some(route!(trashed_pages::destroy, page)?),
-            public: None,
+            public: Some(laravel::url::to(&page.path().await?)),
         },
         None => EditorUrls {
             index: route!(index)?,

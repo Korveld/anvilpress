@@ -1,0 +1,143 @@
+{% extends "admin.layouts.app" %}
+
+{% macro choices(kind, title, options, empty) -%}
+    {#- A list of things to add, with checkboxes and an Add button; options are the editor's choices. #}
+    <details class="group rounded-lg border border-line" {% if kind == "page" %}open{% endif %}>
+        <summary class="cursor-pointer select-none px-4 py-3 text-sm font-medium text-fg">{{ title }}</summary>
+        <div class="space-y-3 border-t border-line px-4 py-3">
+            {%- if options %}
+                <fieldset x-ref="{{ kind }}s" class="max-h-56 space-y-1.5 overflow-y-auto">
+                    <legend class="sr-only">{{ title }} to add</legend>
+                    {%- for option in options %}
+                        <label class="flex items-center gap-2.5 text-sm text-fg">
+                            <input type="checkbox" value="{{ option.id }}" data-title="{{ option.title|trim("— ") }}" data-note="{{ option.note or "" }}" class="size-3.5 accent-accent">
+                            <span class="min-w-0 truncate">{{ option.title }}</span>
+                            {%- if option.note %}<span class="shrink-0 text-xs text-fg-muted">{{ option.note }}</span>{% endif %}
+                        </label>
+                    {%- endfor %}
+                </fieldset>
+                {{ ui.button("Add to menu", "secondary", attrs={"x-on:click": "addChecked('" ~ kind ~ "', $refs." ~ kind ~ "s)"}) }}
+            {%- else %}
+                <p class="text-sm text-fg-secondary">{{ empty }}</p>
+            {%- endif %}
+        </div>
+    </details>
+{%- endmacro %}
+
+{% block title %}Edit menu: {{ menu.name }}{% endblock %}
+
+{% block breadcrumbs %}
+    <a href="{{ route("menus::index") }}" class="hover:text-fg">Menus</a>
+    <span class="mx-1.5 text-fg-muted">/</span>
+    <span class="text-fg" aria-current="page">{{ menu.name }}</span>
+{% endblock %}
+
+{% block content %}
+    <div x-data="menuEditor({{ (old("items") or items)|js }})" class="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
+        <section aria-labelledby="add-items" class="space-y-3">
+            <h2 id="add-items" class="text-base font-semibold text-fg">Add items</h2>
+            {{ choices("page", "Pages", pages, "No pages yet.") }}
+            {{ choices("post", "Posts", posts, "No posts yet.") }}
+            {{ choices("category", "Categories", categories, "No categories yet.") }}
+            {{ choices("tag", "Tags", tags, "No tags yet.") }}
+            <details class="rounded-lg border border-line">
+                <summary class="cursor-pointer select-none px-4 py-3 text-sm font-medium text-fg">Custom link</summary>
+                <div class="space-y-3 border-t border-line px-4 py-3">
+                    <div class="space-y-1.5">
+                        <label for="custom-url" class="block text-sm font-medium text-fg">Address</label>
+                        <input id="custom-url" type="text" x-model="customUrl" placeholder="https://example.com" maxlength="2000" class="{{ ui.control_classes(none) }}">
+                        <p class="text-xs text-fg-muted">https://, http://, mailto: or a path on this site such as /contact.</p>
+                    </div>
+                    <div class="space-y-1.5">
+                        <label for="custom-label" class="block text-sm font-medium text-fg">Label</label>
+                        <input id="custom-label" type="text" x-model="customLabel" maxlength="100" class="{{ ui.control_classes(none) }}">
+                    </div>
+                    {{ ui.button("Add to menu", "secondary", attrs={"x-on:click": "addCustom()"}) }}
+                </div>
+            </details>
+        </section>
+
+        <form method="POST" action="{{ route("menus::update", menu) }}" class="min-w-0 space-y-6">
+            {{ csrf_field() }}
+            <input type="hidden" name="_method" value="PUT">
+            <input type="hidden" name="items" x-bind:value="json">
+
+            {% call ui.card("Menu") %}
+                <div class="grid gap-4 sm:grid-cols-2">
+                    {{ ui.input("name", "Name", value=menu.name, attrs={"required": true, "maxlength": 100}) }}
+                    {{ ui.select("location", "Shown in", [["", "Nowhere"]] + locations, selected=menu.location or "", hint="Places for menus come from the active theme. A place shows one menu.") }}
+                </div>
+                {%- if stray_location %}
+                    <p class="mt-3 text-sm text-fg-secondary">Saved for “{{ stray_location }}”, a place the active theme doesn't have, so the site doesn't show it now.</p>
+                {%- endif %}
+            {% endcall %}
+
+            <section class="rounded-xl border border-line bg-surface" aria-labelledby="menu-structure">
+                <div class="border-b border-line px-5 py-4">
+                    <h2 id="menu-structure" class="text-base font-semibold text-fg">Structure</h2>
+                    <p class="mt-1 text-sm text-fg-secondary">Drag items to order them: drop on the middle of an item to put it under that item. Or use the buttons: items nest three levels deep.</p>
+                </div>
+                <div class="space-y-3 p-5">
+                    {%- if error("items") %}{{ ui.alert(error("items"), "danger") }}{% endif %}
+                    <p class="sr-only" aria-live="polite" x-text="announcement"></p>
+                    <p x-show="!items.length" class="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-fg-secondary">
+                        The menu is empty. Add pages, posts or links from the lists.
+                    </p>
+                    <ol class="space-y-2" aria-label="Menu items" x-on:dragleave.self="drop = null">
+                        <template x-for="(item, index) in items" x-bind:key="item.key">
+                            <li x-bind:data-key="item.key"
+                                x-bind:style="{ marginLeft: (item.depth * 2) + 'rem' }"
+                                draggable="true"
+                                x-on:dragstart="dragStart(index, $event)"
+                                x-on:dragover.prevent="dragOver(index, $event)"
+                                x-on:drop.prevent="dropOn()"
+                                x-on:dragend="dragEnd()"
+                                class="flex flex-wrap items-center gap-3 rounded-lg border bg-canvas px-3 py-2.5"
+                                x-bind:class="{
+                                    'border-line': !drop || drop.index !== index,
+                                    'border-accent ring-1 ring-accent': drop && drop.index === index && drop.place === 'inside',
+                                    'border-line border-t-accent border-t-2': drop && drop.index === index && drop.place === 'before',
+                                    'border-line border-b-accent border-b-2': drop && drop.index === index && drop.place === 'after',
+                                    'opacity-50': dragged === index,
+                                }">
+                                <span class="cursor-grab text-fg-muted" aria-hidden="true">{{ icon("grip-vertical") }}</span>
+                                <div class="min-w-0 flex-1">
+                                    <p class="truncate text-sm font-medium text-fg">
+                                        <span x-text="name(item)"></span>
+                                        <span class="sr-only" x-text="', level ' + (item.depth + 1)"></span>
+                                    </p>
+                                    <p class="text-xs text-fg-muted">
+                                        <span x-text="kind(item)"></span><template x-if="item.kind === 'custom'"><span x-text="' · ' + item.url"></span></template><template x-if="item.note"><span class="text-warning" x-text="' · ' + item.note + ', not shown'"></span></template>
+                                    </p>
+                                </div>
+                                <label class="flex items-center gap-2 text-xs text-fg-secondary">
+                                    <span>Label</span>
+                                    <input type="text" x-model="item.label" x-bind:placeholder="item.title" maxlength="100" class="{{ ui.control_classes(none) }} w-40 py-1 text-sm"
+                                           x-bind:aria-label="'Label for ' + name(item)">
+                                </label>
+                                <div class="flex items-center gap-0.5">
+                                    {%- for action in [["up", "move-up", "Move up"], ["down", "move-down", "Move down"], ["outdent", "indent-decrease", "Move out a level"], ["indent", "indent-increase", "Nest under the item above"], ["remove", "x", "Remove"]] %}
+                                        <button type="button" data-action="{{ action[0] }}" x-on:click="{{ action[0] }}(index)"
+                                                x-bind:aria-label="'{{ action[2] }}: ' + name(item)" title="{{ action[2] }}"
+                                                class="rounded p-1.5 text-fg-muted hover:bg-elevated hover:text-fg">{{ icon(action[1]) }}</button>
+                                    {%- endfor %}
+                                </div>
+                            </li>
+                        </template>
+                    </ol>
+                </div>
+            </section>
+
+            {{ ui.button("Save menu", attrs={"type": "submit"}) }}
+        </form>
+    </div>
+
+    <div class="mt-6 max-w-xl">
+        {% call ui.card("Delete menu") %}
+            <div class="space-y-4">
+                <p class="text-sm text-fg-secondary">The menu and its items go; the pages and posts it links to stay.</p>
+                {{ ui.confirm("Delete “" ~ menu.name ~ "”?", "This can't be undone.", action=route("menus::destroy", menu)) }}
+            </div>
+        {% endcall %}
+    </div>
+{% endblock %}

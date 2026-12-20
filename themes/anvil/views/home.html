@@ -1,0 +1,7 @@
+{% extends "layout" %}
+
+{% block content %}
+    <h1 class="page-title">Latest posts</h1>
+
+    {% with empty = "Nothing has been published yet." %}{% include "parts.post-list" %}{% endwith %}
+{% endblock %}

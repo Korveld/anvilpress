@@ -13,7 +13,8 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — Database migrations.
-- `resources/views/` — MiniJinja views: admin panel layouts, pages, components (macros) and htmx fragments.
+- `resources/views/` — MiniJinja views: admin panel layouts, pages, components (macros) and htmx fragments, and the error pages that hand over to the theme.
+- `themes/{slug}/` — Public site themes: `theme.toml`, `views/`, `assets/`, `screenshot.png`. `anvil` is the base theme. `docs/themes.md` is the guide for theme authors: keep it in step when templates get new data or functions.
 - `resources/js/pages/` — Inertia React page components (the content editor only).
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
@@ -26,13 +27,13 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Frontend unit tests: `npm test` (Vitest through `vp test`, jsdom; `resources/js/**/*.test.ts`, next to the code they test)
-- Browser scenarios: `npm run test:browser` (Playwright, `tests/browser/*.spec.ts`; starts the app itself on port 8001 with a database of its own, `anvilpress_browser`, rebuilt and seeded each run — build the assets first with `npm run build` unless `npm run dev` is running)
+- Browser scenarios: `npm run test:browser` (Playwright, `tests/browser/*.spec.ts`, with axe accessibility checks of the public site in `site.spec.ts`; starts the app itself on port 8001 with a database of its own, `anvilpress_browser`, rebuilt and seeded each run — build the assets first with `npm run build` unless `npm run dev` is running)
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 - Regenerate admin icons: `npm run icons`
 
 ## Templates: MiniJinja first, Inertia only for the editor
 
-- Render admin and public pages with `view(...)` and MiniJinja templates under `resources/views/`. Do not add Inertia pages or `inertia::render` calls except for the content editor. This overrides the Inertia-first examples in the framework docs and skills.
+- Render admin pages with `view(...)` and MiniJinja templates under `resources/views/`, public pages with the active theme (below). Do not add Inertia pages or `inertia::render` calls except for the content editor. This overrides the Inertia-first examples in the framework docs and skills.
 - Build reusable UI as MiniJinja macros (`attributes(attrs).merge(...)`), and share layouts through `{% extends %}`.
 - Admin pages extend `admin.layouts.app` and use the components in `resources/views/admin/components/ui.html` (buttons, fields, table, badges, pagination, alerts, confirm dialog, stat cards). Show every new component on the styleguide page (`/admin/styleguide`).
 - Style with the palette tokens from `resources/css/admin.css` (`bg-surface`, `text-fg-secondary`, `border-line`, `bg-accent`, `text-success`, …), never raw colours, so both themes keep working.
@@ -45,6 +46,17 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - Output is escaped by default. Mark HTML as trusted only after sanitizing it, and pass it with `with_html(Html::raw(...))` rather than `|safe` on raw user content.
 - Every form posting to a `web` route includes `{{ csrf_field() }}`.
 - Templates are not checked by the compiler, so every admin page needs an HTTP test that renders it (`assert_view_is`, `assert_see`).
+
+## Public site and themes
+
+- The public site renders only through the active theme (`support::themes`): get it with `themes::current()` and render with `theme.view(Template::…, data)`, which picks the most specific template the theme has (`single-{slug}` → `single` → `index`, as WordPress's template hierarchy). Never add public templates to `resources/views/`; only core views that no theme should change live there (error page fallbacks, `seo/` for the sitemap and the feed).
+- A theme's templates name their siblings without the namespace (`{% extends "layout" %}`), and `theme_asset("site.css")` links a file from its `assets/`. Themes are found when the application starts; tests also load the fixture themes in `tests/fixtures/themes/` (`THEMES_PATHS` in `src/testing.rs`). `docs/themes.md` documents what templates receive: update it with the data.
+- Pages are the web group's fallback (`site_pages::show`), so every route and every file in `public/` comes first; a new public route's first segment belongs in `RESERVED_SLUGS`, so no root page takes it.
+- Lists of posts are a page of cards from `support::listings` (`latest`, `latest_where`, `Feed::of`: the cover, date, summary and categories, plus `pagination` for the theme's `parts/pagination`). Their routes sit behind `canonical_page`, which sends `?page=1` to the address without it and answers malformed page numbers with 404.
+- Search (`/search`) pages through `support::search::posts`: a full-text search in the site language's PostgreSQL configuration (`text_search_config`), not the framework's `Post::search`, which only knows `english`. `Post::search_text` is the content as plain text for it, kept current by `Post`'s model hooks, so never write it by hand; the full-text index is rebuilt for the new configuration when the site's language changes.
+- Menus reach templates as `menu("primary")`, the tree of the menu in that location of the theme's `theme.toml` (`support::menus`: addresses worked out at render time, items whose target the site doesn't show left out). The admin edits a menu as a flat list with depths (`resources/js/menus/tree.ts`, pure and unit-tested; `menus/editor.ts` is the Alpine component), and `actions::menus` checks and saves it.
+- The `<head>` comes from the framework's `head()`: `share_site_settings` merges `support::seo::defaults` (title template `%s – {site}`, canonical, Open Graph, Twitter, the feed link, `noindex` when the site discourages search engines), and each public handler merges its own title, description, tags and JSON-LD with `head::merge`. A theme's layout renders `{{ head() }}` and never writes `<title>` or meta tags itself.
+- The public site starts no session (its routes skip `StartSession` and CSRF) and passes through `public_site()` in `src/routes/web.rs`: an ETag, then `serve_cached_pages`, then `share_site_settings` (settings, theme and menus). Guests get no cookies, and their finished pages stay in the cache store under the cache's generation. Any change to what the site shows must retire them with `support::page_cache::flush`: model events do it for models (`listeners/page_cache.rs`), so call it yourself only after writes that dispatch none (bulk updates and deletes, upserts, pivot syncs).
 
 ## Conventions
 

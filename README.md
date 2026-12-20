@@ -10,17 +10,31 @@
 
 WordPress is convenient, but its usual weak spots (vulnerable plugins, XSS, SQL injection, a poorly protected admin panel) show up on site after site. AnvilPress keeps the familiar WordPress model of posts, pages, categories, media, themes and plugins, and makes **security the default behavior** rather than something you bolt on with plugins.
 
-## Planned features
+## Features
 
-- **Content**: posts and hierarchical pages, categories and tags, scheduled publishing.
-- **Admin panel**: content management, media library, users and roles (admin / editor / author), site settings.
-- **Block editor**: our own block editor for posts and pages (paragraphs, headings, lists, quotes, code, images), no third-party editor engine.
-- **Themes**: a theme is a folder of MiniJinja templates and static assets, switchable from the admin panel.
-- **Security**: bcrypt password hashing, rate limiting and TOTP two-factor authentication on login, CSRF protection, CSP and other security headers, HTML sanitization, safe file uploads, and an audit log.
+What works today:
+
+- **Content**: posts and hierarchical pages, categories and tags, scheduled publishing, a trash.
+- **Admin panel**: content management, a media library with folders, users and roles (admin / editor / author), site settings, a light and a dark theme.
+- **Block editor**: our own block editor for posts and pages (paragraphs, headings, lists, quotes, code, images), usable with the keyboard and a screen reader, with no third-party editor engine.
+- **Themes**: a theme is a folder of MiniJinja templates and static files, picked by a WordPress-style template hierarchy and switched from the admin panel without a restart. The base theme, Anvil, is a minimal, accessible blog. See [Themes](#themes).
+- **Public site**: pages at the paths of their slugs (`/company/team`), category and tag archives, pagination, a home page that shows the latest posts or a chosen page, and menus built in the admin.
+- **Search**: published posts, matched in the site's language (PostgreSQL stems the words, so “smith” finds “smiths”).
+- **SEO**: titles, descriptions, canonical addresses, Open Graph and Twitter tags, JSON-LD, `sitemap.xml`, an RSS feed and `robots.txt`.
+- **Speed**: guests' pages come from a page cache that any change in the admin clears at once; the public site sets no cookies.
+
+Planned:
+
+- **Security**: rate limiting and TOTP two-factor authentication on login, CSP and other security headers, safe file uploads, and an audit log, on top of today's bcrypt passwords, CSRF protection and HTML sanitization.
 - **Extensibility**: core hooks and events, sandboxed WebAssembly plugins (Extism) with explicit permissions, and a REST API for headless mode.
-- **SEO**: sitemap.xml, RSS, Open Graph and canonical URLs.
 - **Deployment**: a single binary, a Docker image, migrations on startup and a health-check endpoint.
 - **WordPress migration**: WXR import and redirects from old WordPress URLs.
+
+## Themes
+
+A theme lives in `themes/{slug}/`: a `theme.toml` manifest, MiniJinja templates in `views/`, static files in `assets/` and a `screenshot.png`. Copy a theme's folder there, restart the app, and activate it under **Themes** in the admin panel. Themes need no build step.
+
+[docs/themes.md](docs/themes.md) explains how to write one: the template hierarchy, the data each template receives, menus, static files, error pages and overriding a theme's templates without editing them.
 
 ## Stack
 
@@ -40,7 +54,7 @@ WordPress is convenient, but its usual weak spots (vulnerable plugins, XSS, SQL 
 | 1 | Core: users, roles, posts, pages, taxonomies | ✅ Done (v0.0.2) |
 | 2 | Admin panel and media | ✅ Done (v0.0.3) |
 | 3 | Block editor | ✅ Done (v0.0.4) |
-| 4 | Public site and themes | 🚧 In progress |
+| 4 | Public site and themes | ✅ Done (v0.0.5) |
 | 5 | Security hardening | ⏳ Planned |
 | 6 | Extensibility: hooks, plugins, REST API | ⏳ Planned |
 | 7 | Deployment | ⏳ Planned |
@@ -64,7 +78,7 @@ WordPress is convenient, but its usual weak spots (vulnerable plugins, XSS, SQL 
 ```shell
 git clone https://github.com/Korveld/anvilpress.git
 cd anvilpress
-git switch 0.0.5    # the current development branch
+git switch 0.0.6    # the current development branch
 
 npm run setup       # .env, PostgreSQL in Docker, npm packages, APP_KEY, migrations
 laravel user:create # the first admin account (there is no public registration)
@@ -86,7 +100,7 @@ If port 5432 is taken, set `FORWARD_DB_PORT` in `.env` and update the port in `D
 | Start or stop the database | `docker compose up -d --wait` / `docker compose stop` |
 | Run tests | `cargo test` (filter by name: `cargo test posts`) |
 | Run frontend unit tests | `npm test` |
-| Run browser tests | `npm run test:browser` (Playwright; build assets first with `npm run build`) |
+| Run browser tests | `npm run test:browser` (Playwright, with accessibility checks by axe; build assets first with `npm run build`) |
 | Lint Rust | `cargo clippy --all-targets -- -D warnings` |
 | Format Rust | `cargo fmt` (check only: `cargo fmt --check`) |
 | Typecheck frontend | `npm run types:check` |

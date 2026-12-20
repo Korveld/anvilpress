@@ -1,17 +1,42 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::LimitUploads;
+use laravel::http::middleware::{CacheHeaders, LimitUploads, PreventRequestForgery};
 use laravel::prelude::*;
 use laravel::routing::{Action, resource};
+use laravel::session::StartSession;
 
-use crate::http::handlers::admin::{categories, pages, posts, tags, users};
-use crate::http::handlers::{admin, blog, home};
-use crate::http::middleware::share_admin_context;
+use crate::http::handlers::admin::{categories, menus, pages, posts, tags, users};
+use crate::http::handlers::{
+    admin, blog, category_archives, feeds, home, robots, search, site_pages, sitemaps, tag_archives, theme_assets,
+};
+use crate::http::middleware::{canonical_page, serve_cached_pages, share_admin_context, share_site_settings};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", home::show);
-    route.get("/blog/{slug}", blog::show);
+    // The public site starts no session, so guests get no cookies and their pages can come from the page cache...
+    route
+        .middleware(public_site())
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>()
+        .group(|route| {
+            route.middleware(canonical_page).group(|route| {
+                route.get("/", home::show);
+                route.get("/blog", blog::index);
+                route.get("/category/{slug}", category_archives::show);
+                route.get("/tag/{slug}", tag_archives::show);
+                route.get("/search", search::index);
+            });
+            route.get("/blog/{slug}", blog::show);
+            route.get("/feed", feeds::show);
+            route.get("/sitemap.xml", sitemaps::show);
+            route.get("/robots.txt", robots::show);
+        });
 
-    route.prefix("/admin").group(|route| {
+    // Static files need neither a session nor the site's settings...
+    route
+        .get("/themes/{theme}/{*path}", theme_assets::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+
+    route.prefix("/admin").middleware(share_site_settings).group(|route| {
         route.middleware(RedirectIfAuthenticated).group(|route| {
             route.get("/login", admin::sessions::create);
             route.post("/login", admin::sessions::store);
@@ -25,7 +50,14 @@ pub fn routes(route: &mut Router) {
             route.put("/profile/password", admin::profile_passwords::update);
             route.get("/settings", admin::settings::edit);
             route.put("/settings", admin::settings::update);
+            route.get("/settings/reading", admin::reading_settings::edit);
+            route.put("/settings/reading", admin::reading_settings::update);
+            route.delete("/cached-pages", admin::cached_pages::destroy);
             route.get("/styleguide", admin::styleguide::show);
+            route.get("/themes", admin::themes::index);
+            route.post("/themes/{theme}/activation", admin::theme_activations::store);
+            route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);
+            resource!(menus).except([Action::Create, Action::Show]);
 
             resource!(posts).except([Action::Show]);
             route.post("/posts/{post}/publication", admin::published_posts::store);
@@ -60,5 +92,20 @@ pub fn routes(route: &mut Router) {
         });
     });
 
-    route.fallback(async || laravel::abort(404));
+    // Pages live at the paths of their slugs, so they take whatever no route or file in `public/` claims...
+    route
+        .fallback(site_pages::show)
+        .middleware(public_site())
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+}
+
+/// What every public page passes through: an ETag for browsers' `304`s, the page cache for guests, and then, for
+/// pages the cache doesn't have, the site's settings, theme and menus...
+fn public_site() -> (CacheHeaders, serve_cached_pages, share_site_settings) {
+    (
+        CacheHeaders::new().no_cache().etag(),
+        serve_cached_pages,
+        share_site_settings,
+    )
 }

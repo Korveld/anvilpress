@@ -16,7 +16,7 @@ async fn the_home_page_lists_published_posts(app: Application) -> laravel::Resul
     app.get("/")
         .await
         .assert_ok()
-        .assert_view_is("home")
+        .assert_view_is("anvil::home")
         .assert_see("Hello, AnvilPress")
         .assert_see("/blog/hello-anvilpress")
         .assert_dont_see("Secret draft");

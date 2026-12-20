@@ -1,0 +1,11 @@
+{#- One link of a menu with the links under it; `link` comes from menu(..). -#}
+<li{% if link.current %} class="is-current"{% endif %}>
+    <a href="{{ link.url }}"{% if link.is_page %} aria-current="page"{% endif %}>{{ link.label }}</a>
+    {%- if link.children %}
+        <ul role="list">
+            {%- for link in link.children %}
+                {% include "parts.menu-item" %}
+            {%- endfor %}
+        </ul>
+    {%- endif %}
+</li>

@@ -1,6 +1,6 @@
 use laravel::auth::policy;
 use laravel::db::Condition;
-use laravel::model::{BelongsTo, BelongsToMany, Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, BelongsToMany, Changes, Draft, Faker, Hooks, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
@@ -9,7 +9,7 @@ use crate::models::{Category, Media, Tag, User};
 use crate::support::blocks::{self, Document};
 use crate::support::markdown;
 
-#[model]
+#[model(hooks)]
 pub struct Post {
     pub id: u64,
     pub author_id: u64,
@@ -19,6 +19,10 @@ pub struct Post {
     pub content: Document,
     #[default]
     pub excerpt: String,
+    /// The content as plain text for full-text search (`support::search`), which can't read jsonb; the hooks below keep
+    /// it current...
+    #[default]
+    pub search_text: String,
     #[default]
     pub status: Status,
     pub published_at: Option<Timestamp>,
@@ -37,6 +41,25 @@ pub struct Post {
     pub categories: BelongsToMany<Category>,
     #[belongs_to_many]
     pub tags: BelongsToMany<Tag>,
+}
+
+impl Hooks for Post {
+    async fn creating(post: &mut Draft<Self>) -> laravel::Result<()> {
+        if let Some(content) = post.get(Post::content) {
+            let text = blocks::to_plain_text(content);
+            post.set(Post::search_text, text);
+        }
+
+        Ok(())
+    }
+
+    async fn updating(&mut self, changes: &Changes<Self>) -> laravel::Result<()> {
+        if changes.has(Post::content) {
+            self.search_text = blocks::to_plain_text(&self.content);
+        }
+
+        Ok(())
+    }
 }
 
 /// Publication status shared by posts and pages; `Scheduled` waits for its `published_at`...
@@ -73,10 +96,15 @@ impl Post {
             markdown::to_plain_text(&self.excerpt)
         };
 
-        match text.char_indices().nth(160) {
-            Some((end, _)) => format!("{}…", text[..end].trim_end()),
-            None => text,
-        }
+        shorten(text)
+    }
+}
+
+/// Cuts text for a meta description or a list, at 160 characters...
+pub(crate) fn shorten(text: String) -> String {
+    match text.char_indices().nth(160) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text,
     }
 }
 

@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::{Post, Status, Tag};
+use crate::support::page_cache;
 
 /// How long a post stays in the trash before it's deleted for good, as WordPress's EMPTY_TRASH_DAYS...
 pub const TRASH_DAYS: i64 = 30;
@@ -48,7 +49,8 @@ pub async fn sync_terms(post: &Post, category_ids: &[u64], tag_ids: &[u64], new_
     post.categories().sync(category_ids).await?;
     post.tags().sync(&tag_ids).await?;
 
-    Ok(())
+    // Syncing the join tables saves no model, so no model event retires the pages that list the post...
+    page_cache::flush().await
 }
 
 /// Publishes now, or schedules the post when `at` is in the future...

@@ -1,10 +1,12 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::head::{Head, Robots};
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware, share_site_settings};
+use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::routes;
+use crate::support::themes::{self, Themes};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -17,11 +19,21 @@ pub fn configure() -> ApplicationBuilder {
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })
+        .with_services(themes::register)
+        .booted(async |app| {
+            themes::report_broken(&*app.resolve::<Themes>().await?);
+
+            laravel::Result::Ok(())
+        })
         .with_views(|views, _| {
             views.share("app_version", env!("CARGO_PKG_VERSION"));
             views.minijinja(|environment| {
                 environment.add_filter("file_size", crate::support::files::human_size);
             });
+        })
+        .with_head(|head, _| {
+            head.errors(Head::new().robots([Robots::NoIndex, Robots::Follow]));
+            head.error(404, Head::new().title("Page not found"));
         })
         .with_routing(|routing, _| {
             routing
@@ -37,7 +49,6 @@ pub fn configure() -> ApplicationBuilder {
             middleware.replace(ConvertEmptyStringsToNull::except(BLOCK_DOCUMENT_FIELDS));
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
-                    .append(share_site_settings)
                     .append(example_middleware);
             });
         })

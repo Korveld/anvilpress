@@ -1,0 +1,32 @@
+{% extends "layout" %}
+
+{% block content %}
+    <article class="entry">
+        <header class="entry-header">
+            {%- if breadcrumbs %}
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                    <ol role="list">
+                        {%- for crumb in breadcrumbs %}
+                            <li><a href="{{ crumb.url }}">{{ crumb.title }}</a></li>
+                        {%- endfor %}
+                        <li><span aria-current="page">{{ page.title }}</span></li>
+                    </ol>
+                </nav>
+            {%- endif %}
+            <h1>{{ page.title }}</h1>
+        </header>
+
+        <div class="content">{{ body }}</div>
+
+        {%- if children %}
+            <nav class="subpages" aria-labelledby="subpages-title">
+                <h2 id="subpages-title">In this section</h2>
+                <ul role="list">
+                    {%- for child in children %}
+                        <li><a href="{{ child.url }}">{{ child.title }}</a></li>
+                    {%- endfor %}
+                </ul>
+            </nav>
+        {%- endif %}
+    </article>
+{% endblock %}

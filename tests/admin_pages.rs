@@ -172,7 +172,7 @@ async fn a_page_cannot_be_offered_as_its_own_parent(app: Application) -> laravel
             "parents",
             json!([{ "id": about.id, "title": "About", "path": "/about", "depth": 0 }]),
         )
-        .equals("urls.public", json!(null))
+        .equals("urls.public", json!("http://localhost/company"))
         .satisfies("urls.trash", |url: String| {
             url.ends_with(&format!("/admin/pages/{}", company.id))
         });
