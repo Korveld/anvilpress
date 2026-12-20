@@ -186,7 +186,8 @@ impl SiteSettings {
 
         Setting::upsert(rows, [Setting::key], [Setting::value]).await?;
 
-        Ok(())
+        // An upsert dispatches no model events, and every public page shows some setting...
+        crate::support::page_cache::flush().await
     }
 
     pub fn is_language(code: &str) -> bool {

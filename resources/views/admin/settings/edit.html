@@ -88,4 +88,22 @@
 
         {{ ui.button("Save settings", attrs={"type": "submit"}) }}
     </form>
+
+    {% call ui.card("Cached pages", attrs={"class": "max-w-2xl"}) %}
+        <div class="space-y-4">
+            {%- if page_cache_enabled %}
+                <p class="text-sm text-fg-secondary">
+                    Visitors who aren't signed in get pages from the cache for up to {{ page_cache_minutes }} minutes.
+                    Saving anything that shows on the site clears it by itself; clear it by hand after editing a theme's files or the database directly.
+                </p>
+                <form method="POST" action="{{ route("cached_pages::destroy") }}">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="_method" value="DELETE">
+                    {{ ui.button("Clear cached pages", "secondary", attrs={"type": "submit"}) }}
+                </form>
+            {%- else %}
+                <p class="text-sm text-fg-secondary">The page cache is off (<code>PAGE_CACHE=false</code>), so every visitor gets a freshly built page.</p>
+            {%- endif %}
+        </div>
+    {% endcall %}
 {% endblock %}

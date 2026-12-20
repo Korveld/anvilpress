@@ -1,4 +1,5 @@
 mod admin_context;
+mod cached_pages;
 mod handle_inertia_requests;
 mod pagination;
 mod site_settings;
@@ -7,6 +8,7 @@ use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
 pub use admin_context::share_admin_context;
+pub use cached_pages::serve_cached_pages;
 pub use handle_inertia_requests::HandleInertiaRequests;
 pub use pagination::canonical_page;
 pub use site_settings::share_site_settings;

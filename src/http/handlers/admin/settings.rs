@@ -4,6 +4,7 @@ use laravel::validation::invalid;
 use laravel::view::View;
 use serde::Serialize;
 
+use crate::config::page_cache::PageCache;
 use crate::models::{DATE_FORMATS, LANGUAGES, SettingsPolicy, SiteSettings, TIME_FORMATS, User, WEEKDAYS};
 use crate::support::search;
 
@@ -93,6 +94,9 @@ pub async fn edit(Authenticated(user): Authenticated<User>, request: Request) ->
     let time_is_custom = !TIME_FORMATS.contains(&settings.time_format.as_str());
 
     let clock = settings.timezone_now()?;
+    let page_cache = laravel::config().section::<PageCache>().clone();
+    let page_cache_minutes = page_cache.ttl.as_secs() / 60;
+    let page_cache_enabled = page_cache.enabled;
     let languages: Vec<(&str, &str)> = LANGUAGES.to_vec();
     let timezones: Vec<(String, String)> = SiteSettings::timezones()
         .into_iter()
@@ -118,6 +122,8 @@ pub async fn edit(Authenticated(user): Authenticated<User>, request: Request) ->
             date_preview,
             time_preview,
             weekdays,
+            page_cache_enabled,
+            page_cache_minutes,
         },
     ))
 }

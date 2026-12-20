@@ -3,7 +3,7 @@ use laravel::head::{Head, Robots};
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware, share_site_settings};
+use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::routes;
 use crate::support::themes::{self, Themes};
@@ -49,7 +49,6 @@ pub fn configure() -> ApplicationBuilder {
             middleware.replace(ConvertEmptyStringsToNull::except(BLOCK_DOCUMENT_FIELDS));
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
-                    .append(share_site_settings)
                     .append(example_middleware);
             });
         })
