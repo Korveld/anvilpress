@@ -9,18 +9,7 @@
 {% endblock %}
 
 {% block content %}
-    <h1>Latest posts</h1>
+    <h1 class="page-title">Latest posts</h1>
 
-    {% if posts %}
-        <ul>
-            {% for post in posts %}
-                <li>
-                    <a href="{{ route("blog::show", post.slug) }}">{{ post.title }}</a>
-                    <time datetime="{{ post.published_at }}">{{ post.published_at|date(site.date_format, tz=site.timezone) }}</time>
-                </li>
-            {% endfor %}
-        </ul>
-    {% else %}
-        <p>Nothing has been published yet.</p>
-    {% endif %}
+    {% with empty = "Nothing has been published yet." %}{% include "parts.post-list" %}{% endwith %}
 {% endblock %}

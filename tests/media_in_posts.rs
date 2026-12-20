@@ -236,7 +236,7 @@ async fn the_featured_image_shows_on_the_post_and_in_link_previews(app: Applicat
     app.get("/blog/covered")
         .await
         .assert_ok()
-        .assert_see_html(r#"class="featured-image""#)
+        .assert_see_html(r#"class="entry-cover""#)
         .assert_see_html(r#"<meta property="og:title" content="Covered">"#)
         .assert_see_html(r#"<meta property="og:image" content="http"#)
         .assert_see_html(r#"/media/cover.jpg">"#)
@@ -247,7 +247,7 @@ async fn the_featured_image_shows_on_the_post_and_in_link_previews(app: Applicat
         .assert_ok()
         .assert_see_html(r#"<meta property="og:type" content="article">"#)
         .assert_dont_see_html("og:image")
-        .assert_dont_see_html("featured-image");
+        .assert_dont_see_html("entry-cover");
 
     Ok(())
 }

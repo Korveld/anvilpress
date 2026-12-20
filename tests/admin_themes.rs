@@ -116,6 +116,10 @@ async fn screenshots_are_shown_to_admins(app: Application) -> laravel::Result<()
     app.get("/admin/themes/anvil/screenshot")
         .acting_as(&admin)
         .await
+        .assert_ok();
+    app.get("/admin/themes/missing/screenshot")
+        .acting_as(&admin)
+        .await
         .assert_not_found();
 
     Ok(())

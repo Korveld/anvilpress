@@ -5,17 +5,11 @@
 
 {% block content %}
     {%- if post %}
-        <article>
-            <h1>{{ post.title }}</h1>
+        <article class="entry">
+            <header class="entry-header"><h1>{{ post.title }}</h1></header>
             <div class="content">{{ body }}</div>
         </article>
-    {%- elif posts %}
-        <ul>
-            {%- for post in posts %}
-                <li><a href="{{ route("blog::show", post.slug) }}">{{ post.title }}</a></li>
-            {%- endfor %}
-        </ul>
     {%- else %}
-        <p>Nothing here yet.</p>
+        {% with empty = "Nothing here yet." %}{% include "parts.post-list" %}{% endwith %}
     {%- endif %}
 {% endblock %}

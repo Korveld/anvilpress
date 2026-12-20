@@ -3,23 +3,40 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="color-scheme" content="light dark">
         <title>{% block title %}{% endblock %} - {{ site.name }}</title>
         {%- block meta %}{% endblock %}
         <link rel="icon" href="/favicon.ico" sizes="32x32">
         <link rel="icon" href="/anvilpress-favicon.svg" type="image/svg+xml">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+        <link rel="preload" href="{{ theme_asset("fonts/inter-latin-wght-normal.woff2") }}" as="font" type="font/woff2" crossorigin>
         <link rel="stylesheet" href="{{ theme_asset("site.css") }}">
     </head>
     <body>
-        <header>
-            <a href="{{ url('/') }}">{{ site.name }}</a>
-            {%- if site.description %}
-            <p>{{ site.description }}</p>
-            {%- endif %}
+        <a class="skip-link" href="#content">Skip to content</a>
+
+        <header class="site-header">
+            <div class="container site-header-inner">
+                <div class="site-brand">
+                    <a class="site-title" href="{{ url('/') }}" {% if current_path == "/" %}aria-current="page"{% endif %}>{{ site.name }}</a>
+                    {%- if site.description %}
+                    <p class="site-description">{{ site.description }}</p>
+                    {%- endif %}
+                </div>
+                {#- The primary menu (`primary` in theme.toml) goes here once menus exist. #}
+                {%- block navigation %}{% endblock %}
+            </div>
         </header>
 
-        <main>
+        <main id="content" class="container site-main" tabindex="-1">
             {% block content %}{% endblock %}
         </main>
+
+        <footer class="site-footer">
+            <div class="container site-footer-inner">
+                <p>{{ site.name }}</p>
+                <p>Powered by <a href="https://github.com/Korveld/anvilpress">AnvilPress</a></p>
+            </div>
+        </footer>
     </body>
 </html>
