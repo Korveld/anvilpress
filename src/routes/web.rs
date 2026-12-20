@@ -45,6 +45,8 @@ pub fn routes(route: &mut Router) {
             route.middleware(RedirectIfAuthenticated).group(|route| {
                 route.get("/login", admin::sessions::create);
                 route.post("/login", admin::sessions::store);
+                route.get("/two-factor-challenge", admin::two_factor_challenges::create);
+                route.post("/two-factor-challenge", admin::two_factor_challenges::store);
             });
 
             route.middleware((Authenticate, share_admin_context)).group(|route| {
@@ -53,6 +55,14 @@ pub fn routes(route: &mut Router) {
                 route.get("/profile", admin::profile::edit);
                 route.put("/profile", admin::profile::update);
                 route.put("/profile/password", admin::profile_passwords::update);
+                route.get("/profile/two-factor", admin::profile_two_factor::show);
+                route.post("/profile/two-factor", admin::profile_two_factor::store);
+                route.delete("/profile/two-factor", admin::profile_two_factor::destroy);
+                route.post(
+                    "/profile/two-factor/confirmation",
+                    admin::two_factor_confirmations::store,
+                );
+                route.post("/profile/two-factor/recovery-codes", admin::recovery_codes::store);
                 route.get("/settings", admin::settings::edit);
                 route.put("/settings", admin::settings::update);
                 route.get("/settings/reading", admin::reading_settings::edit);
@@ -80,6 +90,7 @@ pub fn routes(route: &mut Router) {
                 resource!(categories).except([Action::Create, Action::Show]);
                 resource!(tags).except([Action::Create, Action::Show]);
                 resource!(users).except([Action::Show]);
+                route.delete("/users/{user}/two-factor", admin::user_two_factor::destroy);
                 route.get("/media", admin::media::index);
                 // Twenty files of up to MAX_UPLOAD_KILOBYTES each, plus the form around them...
                 route

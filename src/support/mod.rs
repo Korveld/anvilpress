@@ -9,3 +9,4 @@ pub mod page_cache;
 pub mod search;
 pub mod seo;
 pub mod themes;
+pub mod two_factor;

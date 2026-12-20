@@ -124,6 +124,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, target: User) -> lar
 
     let can_change_role = user.can(UserPolicy::change_role, &target).await?;
     let can_delete = user.can(UserPolicy::delete, &target).await?;
+    let can_reset_two_factor = user.can(UserPolicy::reset_two_factor, &target).await?;
     let authored = actions::users::authored(&target).await?;
     let heirs: Vec<(String, String)> = User::query()
         .filter(User::id.ne(target.id))
@@ -142,6 +143,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, target: User) -> lar
             roles => ROLES,
             can_change_role,
             can_delete,
+            can_reset_two_factor,
             authored,
             heirs,
             is_self,

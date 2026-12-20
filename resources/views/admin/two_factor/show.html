@@ -1,0 +1,84 @@
+{% extends "admin.layouts.app" %}
+
+{% block title %}Two-factor sign-in{% endblock %}
+
+{% block content %}
+    <div class="max-w-xl space-y-6">
+        <p class="text-sm text-fg-secondary">
+            With two-factor sign-in, signing in takes a code from an authenticator app on your phone as well as your password,
+            so a stolen password alone doesn't let anyone in.
+        </p>
+
+        {%- if new_codes %}
+            {% call ui.card("Your recovery codes") %}
+                <div class="space-y-4">
+                    <p class="text-sm text-fg-secondary">
+                        Each code signs you in once without your phone. Keep them somewhere safe, such as a password manager:
+                        this is the only time they're shown.
+                    </p>
+                    <ul class="grid grid-cols-2 gap-2 font-mono text-sm text-fg" aria-label="Recovery codes">
+                        {%- for code in new_codes %}<li class="rounded-md bg-elevated px-3 py-2">{{ code }}</li>{% endfor %}
+                    </ul>
+                </div>
+            {% endcall %}
+        {%- endif %}
+
+        {%- if enabled %}
+            {% call ui.card("Two-factor sign-in is on") %}
+                <div class="space-y-2 text-sm text-fg-secondary">
+                    <p>On since {{ enabled_on }}.</p>
+                    <p>{{ codes_left }} of {{ codes_total }} recovery codes left.{% if codes_left < 3 %} Make new ones before they run out.{% endif %}</p>
+                </div>
+            {% endcall %}
+
+            {% call ui.card("New recovery codes") %}
+                <form method="POST" action="{{ route("recovery_codes::store") }}" class="space-y-4">
+                    {{ csrf_field() }}
+                    <p class="text-sm text-fg-secondary">The codes you have now stop working.</p>
+                    {{ ui.input("password", "Your password", type="password", error_message=error("password", form="recovery_codes"), attrs={"required": true, "autocomplete": "current-password"}) }}
+                    {{ ui.button("Make new codes", "secondary", attrs={"type": "submit"}) }}
+                </form>
+            {% endcall %}
+
+            {% call ui.card("Turn off") %}
+                <form method="POST" action="{{ route("profile_two_factor::destroy") }}" class="space-y-4">
+                    {{ csrf_field() }}
+                    <input type="hidden" name="_method" value="DELETE">
+                    <p class="text-sm text-fg-secondary">Your password alone will sign you in again.</p>
+                    {{ ui.input("current_password", "Your password", type="password", error_message=error("current_password", form="disable_two_factor"), attrs={"required": true, "autocomplete": "current-password"}) }}
+                    {{ ui.button("Turn off two-factor sign-in", "danger", attrs={"type": "submit"}) }}
+                </form>
+            {% endcall %}
+        {%- elif key %}
+            {% call ui.card("Set up your app") %}
+                <div class="space-y-5">
+                    <ol class="list-decimal space-y-2 pl-5 text-sm text-fg-secondary">
+                        <li>Install an authenticator app, such as 2FAS, Aegis, Google Authenticator or the one in your password manager.</li>
+                        <li>Scan this code with it, or type the key below.</li>
+                        <li>Enter the 6-digit code the app shows.</li>
+                    </ol>
+                    <figure class="w-fit space-y-2">
+                        <div class="w-52 rounded-md bg-white p-2 [&>svg]:h-auto [&>svg]:w-full" role="img" aria-label="QR code for your authenticator app">{{ qr }}</div>
+                        <figcaption class="text-sm text-fg-secondary">Key: <code class="font-mono text-fg select-all">{{ key }}</code></figcaption>
+                    </figure>
+                    <form method="POST" action="{{ route("two_factor_confirmations::store") }}" class="space-y-4">
+                        {{ csrf_field() }}
+                        {{ ui.input("code", "Code from the app", attrs={"required": true, "autocomplete": "one-time-code", "inputmode": "numeric", "maxlength": 32}) }}
+                        <div class="flex items-center gap-3">
+                            {{ ui.button("Turn on", attrs={"type": "submit"}) }}
+                            {{ ui.button("Cancel", "secondary", href=route("profile::edit")) }}
+                        </div>
+                    </form>
+                </div>
+            {% endcall %}
+        {%- else %}
+            {% call ui.card("Two-factor sign-in is off") %}
+                <form method="POST" action="{{ route("profile_two_factor::store") }}" class="space-y-4">
+                    {{ csrf_field() }}
+                    <p class="text-sm text-fg-secondary">You'll need an authenticator app on your phone.</p>
+                    {{ ui.button("Set up two-factor sign-in", attrs={"type": "submit"}) }}
+                </form>
+            {% endcall %}
+        {%- endif %}
+    </div>
+{% endblock %}

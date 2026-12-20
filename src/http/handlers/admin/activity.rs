@@ -252,6 +252,11 @@ fn summary(action: &str) -> String {
         "page_cache.cleared" => "Cleared the cached pages",
         "user.role_changed" => "Changed a user's role",
         "user.password_changed" => "Changed a user's password",
+        "user.two_factor_enabled" => "Turned on two-factor sign-in",
+        "user.two_factor_disabled" => "Turned off two-factor sign-in",
+        "user.recovery_codes_regenerated" => "Made new recovery codes",
+        "login.two_factor_failed" => "Entered a wrong two-factor code",
+        "login.recovery_code_used" => "Signed in with a recovery code",
         _ => "",
     };
     if !special.is_empty() {
@@ -308,6 +313,9 @@ fn details(details: &Value, settings: &SiteSettings) -> Vec<String> {
         && let Ok(moment) = settings.format_moment(at)
     {
         lines.push(format!("For {moment}"));
+    }
+    if let Some(remaining) = details.get("remaining") {
+        lines.push(format!("Recovery codes left: {}", text(remaining)));
     }
     if details.get("remembered") == Some(&Value::Bool(true)) {
         lines.push("With “Remember me”".to_owned());

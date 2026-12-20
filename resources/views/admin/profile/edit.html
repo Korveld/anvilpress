@@ -25,5 +25,18 @@
                 {{ ui.button("Change password", attrs={"type": "submit"}) }}
             </form>
         {% endcall %}
+
+        {% call ui.card("Two-factor sign-in") %}
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <p class="text-sm text-fg-secondary">
+                    {%- if profile.two_factor_confirmed_at %}
+                        {{ ui.badge("On", "success") }} A code from your authenticator app is needed to sign in.
+                    {%- else %}
+                        {{ ui.badge("Off") }} Ask for a code from an app on your phone as well as your password.
+                    {%- endif %}
+                </p>
+                {{ ui.button("Manage" if profile.two_factor_confirmed_at else "Set up", "secondary", href=route("profile_two_factor::show")) }}
+            </div>
+        {% endcall %}
     </div>
 {% endblock %}

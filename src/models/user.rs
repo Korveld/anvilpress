@@ -1,4 +1,5 @@
 use laravel::auth::{Authenticatable, RememberToken, policy};
+use laravel::crypt::Encrypted;
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
@@ -20,6 +21,16 @@ pub struct User {
     pub password: PasswordHash,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// The authenticator app's secret, in base32; set when setup starts, in use once `two_factor_confirmed_at` is...
+    #[serde(skip)]
+    pub two_factor_secret: Option<Encrypted<String>>,
+    /// Codes that each sign in once without the app, for a lost phone...
+    #[serde(skip)]
+    pub two_factor_recovery_codes: Option<Encrypted<Vec<String>>>,
+    pub two_factor_confirmed_at: Option<Timestamp>,
+    /// The time step of the last accepted code; a code is never accepted twice...
+    #[serde(skip)]
+    pub two_factor_last_step: Option<i64>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -40,6 +51,11 @@ pub enum Role {
 }
 
 impl User {
+    /// Signing in takes a code from an authenticator app as well as the password...
+    pub fn has_two_factor(&self) -> bool {
+        self.two_factor_confirmed_at.is_some() && self.two_factor_secret.is_some()
+    }
+
     pub fn is_admin(&self) -> bool {
         self.role == Role::Admin
     }
@@ -68,6 +84,10 @@ impl UserPolicy {
 
     /// Admins can't demote or delete themselves, so a site always keeps an admin...
     pub fn change_role(user: &User, target: &User) -> bool {
+        user.is_admin() && user.id != target.id
+    }
+
+    pub fn reset_two_factor(user: &User, target: &User) -> bool {
         user.is_admin() && user.id != target.id
     }
 

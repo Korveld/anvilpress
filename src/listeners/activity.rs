@@ -158,7 +158,29 @@ pub async fn user_updated(event: Event<Updated<User>>) -> laravel::Result<()> {
         activity::record("user.password_changed", Some(subject.clone()), json!({})).await?;
     }
 
-    let fields = changed(changes.columns(), &["role", "password", "remember_token"]);
+    if changes.has(User::two_factor_confirmed_at) {
+        let action = if event.model.two_factor_confirmed_at.is_some() {
+            "user.two_factor_enabled"
+        } else {
+            "user.two_factor_disabled"
+        };
+        activity::record(action, Some(subject.clone()), json!({})).await?;
+    } else if changes.has(User::two_factor_recovery_codes) && event.model.has_two_factor() {
+        activity::record("user.recovery_codes_regenerated", Some(subject.clone()), json!({})).await?;
+    }
+
+    let fields = changed(
+        changes.columns(),
+        &[
+            "role",
+            "password",
+            "remember_token",
+            "two_factor_secret",
+            "two_factor_recovery_codes",
+            "two_factor_confirmed_at",
+            "two_factor_last_step",
+        ],
+    );
     activity::record_changes("user.updated", subject, &fields).await
 }
 

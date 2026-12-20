@@ -44,6 +44,21 @@
             </form>
         {% endcall %}
 
+        {%- if target and target.two_factor_confirmed_at %}
+            {% call ui.card("Two-factor sign-in") %}
+                <div class="space-y-4">
+                    {%- if is_self %}
+                        <p class="text-sm text-fg-secondary">{{ ui.badge("On", "success") }} Manage it on <a href="{{ route("profile_two_factor::show") }}" class="font-medium text-accent-fg hover:underline">your profile</a>.</p>
+                    {%- else %}
+                        <p class="text-sm text-fg-secondary">{{ ui.badge("On", "success") }} If {{ target.name }} lost their phone and their recovery codes, turn it off: their password alone will sign them in, and they can set it up again.</p>
+                        {%- if can_reset_two_factor %}
+                            {{ ui.confirm("Turn off two-factor sign-in for " ~ target.name ~ "?", "Their password alone will sign them in until they set it up again.", action=route("user_two_factor::destroy", target), trigger="Turn off two-factor sign-in", confirm_label="Turn off") }}
+                        {%- endif %}
+                    {%- endif %}
+                </div>
+            {% endcall %}
+        {%- endif %}
+
         {%- if target and can_delete %}
             {% call ui.card("Delete user") %}
                 <div class="space-y-4">

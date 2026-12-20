@@ -61,7 +61,8 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 ## Security
 
 - The activity log (`support::activity`, the `activity_log` table, `/admin/activity` for admins) records who changed what. Model events write it (`listeners/activity.rs`), so saving a model needs nothing more; a write that dispatches no events (bulk updates and deletes, upserts, pivot syncs) calls `activity::record` or `activity::record_changes` itself, next to its `page_cache::flush`. Prefer saving rows one by one over a bulk write when each change should be logged (`publish_due`, `empty_trash`). An entry names the fields that changed, never their values: no content, passwords, tokens or secrets in `details`.
-- Sign-ins are throttled per email and IP (`throttle`) and locked per account after repeated failures (`support::lockout`); `user:unlock {email}` lifts a lock.
+- Signing in (`admin::sessions::store`) checks the password with `auth.validate` and signs in with `auth.login`, not `auth.attempt`, because a user with two-factor sign-in (`support::two_factor`, TOTP) must pass the code page (`two_factor_challenges`) first. So it throttles per email and IP itself and dispatches `LoginFailed` and `LoginThrottled`, which the account lock (`support::lockout`) and the activity log listen to; keep those if you change it. Wrong two-factor codes count towards the lock too. `user:unlock {email}` lifts a lock.
+- The TOTP secret and recovery codes are `Encrypted<T>` on `User`; never show the secret once setup is confirmed, and write bookkeeping such as `two_factor_last_step` with `.quietly()`.
 
 ## Conventions
 
