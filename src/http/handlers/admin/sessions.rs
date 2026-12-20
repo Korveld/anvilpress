@@ -4,10 +4,11 @@ use laravel::prelude::*;
 use laravel::rate_limit::Limit;
 use laravel::validation::invalid;
 use laravel::view::View;
+use serde_json::json;
 
 use crate::http::handlers::admin::dashboard;
 use crate::models::User;
-use crate::support::lockout;
+use crate::support::{activity, lockout};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -29,6 +30,7 @@ pub async fn create() -> View {
 pub async fn store(auth: Auth<User>, Valid(form): Valid<Login>) -> laravel::Result<Redirect> {
     // Even the right password waits out the lock: a guesser who hit it mustn't learn that a guess was right...
     if let Some(remaining) = lockout::remaining(&form.email).await? {
+        activity::record("login.locked", None, json!({ "login": form.email })).await?;
         invalid!(email => lockout::message(remaining));
     }
 

@@ -18,7 +18,7 @@
                     {%- for row in menus %}
                         <tr class="hover:bg-elevated/50">
                             <td class="px-4 py-3.5">
-                                <a href="{{ route("menus::edit", row.menu) }}" class="font-medium text-fg hover:text-accent-fg">{{ row.menu.name }}</a>
+                                <a href="{{ route("menus::edit", row.menu) }}" class="font-medium text-accent-fg hover:underline">{{ row.menu.name }}</a>
                             </td>
                             <td class="px-4 py-3.5 text-fg-secondary">
                                 {%- if row.location %}{{ row.location }}{% elif row.menu.location %}<span class="text-fg-muted">Not in the active theme</span>{% else %}<span class="text-fg-muted">Nowhere yet</span>{% endif -%}

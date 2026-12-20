@@ -1,3 +1,4 @@
+mod activity;
 mod category;
 mod media;
 mod menu;
@@ -7,6 +8,7 @@ mod setting;
 mod tag;
 mod user;
 
+pub use activity::{Activity, ActivityPolicy};
 pub use category::{Category, CategoryFactory, CategoryPolicy};
 pub use media::{Media, MediaFactory, MediaFolder, MediaFolderFactory, MediaFolderPolicy, MediaPolicy, MediaSize};
 pub use menu::{MAX_MENU_DEPTH, Menu, MenuFactory, MenuItem, MenuItemKind};

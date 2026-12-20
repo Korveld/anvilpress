@@ -58,6 +58,11 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - The `<head>` comes from the framework's `head()`: `share_site_settings` merges `support::seo::defaults` (title template `%s – {site}`, canonical, Open Graph, Twitter, the feed link, `noindex` when the site discourages search engines), and each public handler merges its own title, description, tags and JSON-LD with `head::merge`. A theme's layout renders `{{ head() }}` and never writes `<title>` or meta tags itself.
 - The public site starts no session (its routes skip `StartSession` and CSRF) and passes through `public_site()` in `src/routes/web.rs`: an ETag, then `serve_cached_pages`, then `share_site_settings` (settings, theme and menus). Guests get no cookies, and their finished pages stay in the cache store under the cache's generation. Any change to what the site shows must retire them with `support::page_cache::flush`: model events do it for models (`listeners/page_cache.rs`), so call it yourself only after writes that dispatch none (bulk updates and deletes, upserts, pivot syncs).
 
+## Security
+
+- The activity log (`support::activity`, the `activity_log` table, `/admin/activity` for admins) records who changed what. Model events write it (`listeners/activity.rs`), so saving a model needs nothing more; a write that dispatches no events (bulk updates and deletes, upserts, pivot syncs) calls `activity::record` or `activity::record_changes` itself, next to its `page_cache::flush`. Prefer saving rows one by one over a bulk write when each change should be logged (`publish_due`, `empty_trash`). An entry names the fields that changed, never their values: no content, passwords, tokens or secrets in `details`.
+- Sign-ins are throttled per email and IP (`throttle`) and locked per account after repeated failures (`support::lockout`); `user:unlock {email}` lifts a lock.
+
 ## Conventions
 
 - Check the installed framework docs first. Never guess Laravel for Rust APIs from Laravel PHP or other Rust frameworks—use the `writing-laravel-rust-apps` skill to locate and read the exact Markdown docs for the installed `laravel-rust` version.

@@ -8,7 +8,9 @@ use crate::http::handlers::admin::{categories, menus, pages, posts, tags, users}
 use crate::http::handlers::{
     admin, blog, category_archives, feeds, home, robots, search, site_pages, sitemaps, tag_archives, theme_assets,
 };
-use crate::http::middleware::{canonical_page, serve_cached_pages, share_admin_context, share_site_settings};
+use crate::http::middleware::{
+    canonical_page, remember_activity_source, serve_cached_pages, share_admin_context, share_site_settings,
+};
 
 pub fn routes(route: &mut Router) {
     // The public site starts no session, so guests get no cookies and their pages can come from the page cache...
@@ -36,61 +38,65 @@ pub fn routes(route: &mut Router) {
         .without_middleware::<StartSession>()
         .without_middleware::<PreventRequestForgery>();
 
-    route.prefix("/admin").middleware(share_site_settings).group(|route| {
-        route.middleware(RedirectIfAuthenticated).group(|route| {
-            route.get("/login", admin::sessions::create);
-            route.post("/login", admin::sessions::store);
-        });
+    route
+        .prefix("/admin")
+        .middleware((share_site_settings, remember_activity_source))
+        .group(|route| {
+            route.middleware(RedirectIfAuthenticated).group(|route| {
+                route.get("/login", admin::sessions::create);
+                route.post("/login", admin::sessions::store);
+            });
 
-        route.middleware((Authenticate, share_admin_context)).group(|route| {
-            route.get("/", admin::dashboard::show);
-            route.post("/logout", admin::sessions::destroy);
-            route.get("/profile", admin::profile::edit);
-            route.put("/profile", admin::profile::update);
-            route.put("/profile/password", admin::profile_passwords::update);
-            route.get("/settings", admin::settings::edit);
-            route.put("/settings", admin::settings::update);
-            route.get("/settings/reading", admin::reading_settings::edit);
-            route.put("/settings/reading", admin::reading_settings::update);
-            route.delete("/cached-pages", admin::cached_pages::destroy);
-            route.get("/styleguide", admin::styleguide::show);
-            route.get("/themes", admin::themes::index);
-            route.post("/themes/{theme}/activation", admin::theme_activations::store);
-            route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);
-            resource!(menus).except([Action::Create, Action::Show]);
+            route.middleware((Authenticate, share_admin_context)).group(|route| {
+                route.get("/", admin::dashboard::show);
+                route.post("/logout", admin::sessions::destroy);
+                route.get("/profile", admin::profile::edit);
+                route.put("/profile", admin::profile::update);
+                route.put("/profile/password", admin::profile_passwords::update);
+                route.get("/settings", admin::settings::edit);
+                route.put("/settings", admin::settings::update);
+                route.get("/settings/reading", admin::reading_settings::edit);
+                route.put("/settings/reading", admin::reading_settings::update);
+                route.delete("/cached-pages", admin::cached_pages::destroy);
+                route.get("/activity", admin::activity::index);
+                route.get("/styleguide", admin::styleguide::show);
+                route.get("/themes", admin::themes::index);
+                route.post("/themes/{theme}/activation", admin::theme_activations::store);
+                route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);
+                resource!(menus).except([Action::Create, Action::Show]);
 
-            resource!(posts).except([Action::Show]);
-            route.post("/posts/{post}/publication", admin::published_posts::store);
-            route.delete("/posts/{post}/publication", admin::published_posts::destroy);
-            route.post("/posts/{post}/restoration", admin::restored_posts::store);
-            route.delete("/trash/{post}", admin::trashed_posts::destroy);
-            resource!(pages).except([Action::Show]);
-            route.post("/pages/{page}/publication", admin::published_pages::store);
-            route.delete("/pages/{page}/publication", admin::published_pages::destroy);
-            route.post("/pages/{page}/restoration", admin::restored_pages::store);
-            route.delete("/trash/pages/{page}", admin::trashed_pages::destroy);
-            route.post("/previews", admin::previews::store);
-            route.post("/block-conversions", admin::block_conversions::store);
-            resource!(categories).except([Action::Create, Action::Show]);
-            resource!(tags).except([Action::Create, Action::Show]);
-            resource!(users).except([Action::Show]);
-            route.get("/media", admin::media::index);
-            // Twenty files of up to MAX_UPLOAD_KILOBYTES each, plus the form around them...
-            route
-                .post("/media", admin::media::store)
-                .middleware(LimitUploads::megabytes(210));
-            route.get("/media/{media}", admin::media::show);
-            route.put("/media/{media}", admin::media::update);
-            route.delete("/media/{media}", admin::media::destroy);
-            route.get("/media-library", admin::media_library::index);
-            route
-                .post("/media-library", admin::media_library::store)
-                .middleware(LimitUploads::megabytes(210));
-            route.post("/media-folders", admin::media_folders::store);
-            route.put("/media-folders/{media_folder}", admin::media_folders::update);
-            route.delete("/media-folders/{media_folder}", admin::media_folders::destroy);
+                resource!(posts).except([Action::Show]);
+                route.post("/posts/{post}/publication", admin::published_posts::store);
+                route.delete("/posts/{post}/publication", admin::published_posts::destroy);
+                route.post("/posts/{post}/restoration", admin::restored_posts::store);
+                route.delete("/trash/{post}", admin::trashed_posts::destroy);
+                resource!(pages).except([Action::Show]);
+                route.post("/pages/{page}/publication", admin::published_pages::store);
+                route.delete("/pages/{page}/publication", admin::published_pages::destroy);
+                route.post("/pages/{page}/restoration", admin::restored_pages::store);
+                route.delete("/trash/pages/{page}", admin::trashed_pages::destroy);
+                route.post("/previews", admin::previews::store);
+                route.post("/block-conversions", admin::block_conversions::store);
+                resource!(categories).except([Action::Create, Action::Show]);
+                resource!(tags).except([Action::Create, Action::Show]);
+                resource!(users).except([Action::Show]);
+                route.get("/media", admin::media::index);
+                // Twenty files of up to MAX_UPLOAD_KILOBYTES each, plus the form around them...
+                route
+                    .post("/media", admin::media::store)
+                    .middleware(LimitUploads::megabytes(210));
+                route.get("/media/{media}", admin::media::show);
+                route.put("/media/{media}", admin::media::update);
+                route.delete("/media/{media}", admin::media::destroy);
+                route.get("/media-library", admin::media_library::index);
+                route
+                    .post("/media-library", admin::media_library::store)
+                    .middleware(LimitUploads::megabytes(210));
+                route.post("/media-folders", admin::media_folders::store);
+                route.put("/media-folders/{media_folder}", admin::media_folders::update);
+                route.delete("/media-folders/{media_folder}", admin::media_folders::destroy);
+            });
         });
-    });
 
     // Pages live at the paths of their slugs, so they take whatever no route or file in `public/` claims...
     route

@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod block_conversions;
 pub mod cached_pages;
 pub mod categories;

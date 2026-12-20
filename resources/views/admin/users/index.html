@@ -23,7 +23,7 @@
                     {%- for row in users.data %}
                         <tr class="hover:bg-elevated/50">
                             <td class="px-4 py-3.5">
-                                <a href="{{ route("users::edit", row.user) }}" class="font-medium text-fg hover:text-accent-fg">{{ row.user.name }}</a>
+                                <a href="{{ route("users::edit", row.user) }}" class="font-medium text-accent-fg hover:underline">{{ row.user.name }}</a>
                                 {%- if row.user.id == current_id %} <span class="text-xs text-fg-muted">(you)</span>{% endif %}
                             </td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ row.user.email }}</td>

@@ -4,8 +4,10 @@ use laravel::auth::policy;
 use laravel::model::{model, row};
 use laravel::time::{Timestamp, fmt::strtime, tz};
 use serde::Serialize;
+use serde_json::json;
 
 use crate::models::{Page, User};
+use crate::support::activity;
 
 /// One site-wide setting; `SiteSettings` reads and writes them all as typed fields...
 #[model]
@@ -133,6 +135,8 @@ impl SiteSettings {
     }
 
     pub async fn save(&self) -> laravel::Result<()> {
+        let before = Self::load().await?;
+
         let rows = row!([
             Setting {
                 key: "site_name",
@@ -186,8 +190,46 @@ impl SiteSettings {
 
         Setting::upsert(rows, [Setting::key], [Setting::value]).await?;
 
-        // An upsert dispatches no model events, and every public page shows some setting...
+        // An upsert dispatches no model events, so it logs its changes itself; and every public page shows some
+        // setting...
+        self.log_changes(&before).await?;
         crate::support::page_cache::flush().await
+    }
+
+    /// Logs a new theme as its own entry, apart from the other settings, as the admin changes it on another page...
+    async fn log_changes(&self, before: &Self) -> laravel::Result<()> {
+        if self.theme != before.theme {
+            let details = json!({ "from": before.theme, "to": self.theme });
+            activity::record("theme.activated", None, details).await?;
+        }
+
+        let mut fields = Vec::new();
+        macro_rules! compare {
+            ($($field:ident),*) => {
+                $(if self.$field != before.$field {
+                    fields.push(stringify!($field));
+                })*
+            };
+        }
+        compare!(
+            name,
+            description,
+            language,
+            timezone,
+            date_format,
+            time_format,
+            week_starts_on,
+            front_page_id,
+            posts_per_page,
+            feed_full_text,
+            discourage_search_engines
+        );
+
+        if fields.is_empty() {
+            return Ok(());
+        }
+
+        activity::record("settings.updated", None, json!({ "fields": fields })).await
     }
 
     pub fn is_language(code: &str) -> bool {

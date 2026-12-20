@@ -1,3 +1,4 @@
+mod activity_source;
 mod admin_context;
 mod cached_pages;
 mod handle_inertia_requests;
@@ -7,6 +8,7 @@ mod site_settings;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
+pub use activity_source::remember_activity_source;
 pub use admin_context::share_admin_context;
 pub use cached_pages::serve_cached_pages;
 pub use handle_inertia_requests::HandleInertiaRequests;
