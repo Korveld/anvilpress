@@ -7,7 +7,6 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions;
-use crate::http::handlers::admin::posts::contains_pattern;
 use crate::models::{Role, User, UserPolicy};
 
 #[laravel::query]
@@ -72,10 +71,12 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let users = User::query()
         .filter(filters.role.map(|role| User::role.eq(role)))
-        .filter(filters.search.as_deref().map(|search| {
-            let pattern = contains_pattern(search);
-            User::name.like(pattern.clone()) | User::email.like(pattern)
-        }))
+        .filter(
+            filters
+                .search
+                .as_deref()
+                .map(|search| User::name.contains(search) | User::email.contains(search)),
+        )
         .with_count((User::posts, User::pages))
         .order_by(User::name)
         .order_by(User::id)

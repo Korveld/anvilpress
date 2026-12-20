@@ -7,7 +7,6 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions;
-use crate::http::handlers::admin::posts::contains_pattern;
 use crate::models::{Media, MediaFolder, MediaFolderPolicy, MediaPolicy, MediaSize, Post, User};
 
 /// The largest file the library takes, in kilobytes; `routes::web` lets a form carry twenty of them...
@@ -80,7 +79,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let files = Media::query()
         .filter(match filters.search.as_deref() {
-            Some(search) => Media::filename.like(contains_pattern(search)),
+            Some(search) => Media::filename.contains(search),
             None => Media::folder_id.eq(folder_id),
         })
         .order_by(Media::created_at.desc())

@@ -11,6 +11,7 @@ use laravel::storage;
 
 use crate::jobs::GenerateMediaSizes;
 use crate::models::{Media, MediaFolder, MediaSize, Page, Post, User};
+use crate::support::like;
 
 /// The longest name kept from an uploaded file or a new folder, before any `-1` suffix...
 const MAX_NAME_LENGTH: usize = 100;
@@ -65,14 +66,14 @@ pub async fn unique_filename(folder_id: Option<u64>, stem: &str, extension: &str
 /// Whether the folder has a file by this name, ignoring case like the unique index does...
 pub async fn filename_taken(folder_id: Option<u64>, filename: &str) -> laravel::Result<bool> {
     Media::query()
-        .filter(Media::folder_id.eq(folder_id) & Media::filename.like(exact_pattern(filename)))
+        .filter(Media::folder_id.eq(folder_id) & Media::filename.like(like::exactly(filename)))
         .exists()
         .await
 }
 
 pub async fn folder_name_taken(parent_id: Option<u64>, name: &str, except: Option<u64>) -> laravel::Result<bool> {
     MediaFolder::query()
-        .filter(MediaFolder::parent_id.eq(parent_id) & MediaFolder::name.like(exact_pattern(name)))
+        .filter(MediaFolder::parent_id.eq(parent_id) & MediaFolder::name.like(like::exactly(name)))
         .filter(except.map(|id| MediaFolder::id.ne(id)))
         .exists()
         .await
@@ -111,7 +112,7 @@ pub async fn folder_choices() -> laravel::Result<Vec<(u64, String)>> {
 /// How many posts and pages, trashed or not, mention an address under `/media/{prefix}` or one of its resized copies;
 /// moving or renaming breaks them. Pass a folder's directory with a trailing `/`...
 pub async fn content_linking_to(prefix: &str) -> laravel::Result<u64> {
-    let escaped = exact_pattern(prefix);
+    let escaped = like::exactly(prefix);
     let patterns: Vec<String> = std::iter::once(format!("%/media/{escaped}%"))
         .chain(
             MediaSize::ALL
@@ -303,7 +304,7 @@ pub async fn rename_folder(mut folder: MediaFolder, name: &str) -> laravel::Resu
     }
 
     let files = Media::query()
-        .filter(Media::path.like(format!("{}/%", exact_pattern(&old_directory))))
+        .filter(Media::path.like(format!("{}/%", like::exactly(&old_directory))))
         .get()
         .await?;
 
@@ -419,9 +420,4 @@ fn resize(source: &Path, targets: &[(MediaSize, PathBuf)]) -> image::ImageResult
     }
 
     Ok(())
-}
-
-/// A `like` pattern matching `text` exactly; on PostgreSQL `like` is `ilike`, so the match ignores case...
-fn exact_pattern(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }

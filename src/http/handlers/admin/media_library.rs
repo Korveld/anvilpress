@@ -4,7 +4,6 @@ use serde::Serialize;
 
 use crate::actions;
 use crate::http::handlers::admin::media::StoreMedia;
-use crate::http::handlers::admin::posts::contains_pattern;
 use crate::models::{Media, MediaFolder, MediaPolicy, MediaSize, User};
 use crate::support::files::site_relative;
 
@@ -78,7 +77,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let files = Media::query()
         .filter(match filters.search.as_deref() {
-            Some(search) => Media::filename.like(contains_pattern(search)),
+            Some(search) => Media::filename.contains(search),
             None => Media::folder_id.eq(folder_id),
         })
         .filter(filters.images.then(|| Media::mime_type.like("image/%")))
