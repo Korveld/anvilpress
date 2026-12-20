@@ -5,7 +5,7 @@ use laravel::routing::{Action, resource};
 use laravel::session::StartSession;
 
 use crate::http::handlers::admin::{categories, pages, posts, tags, users};
-use crate::http::handlers::{admin, blog, category_archives, home, tag_archives, theme_assets};
+use crate::http::handlers::{admin, blog, category_archives, home, site_pages, tag_archives, theme_assets};
 use crate::http::middleware::{share_admin_context, share_site_settings};
 
 pub fn routes(route: &mut Router) {
@@ -72,5 +72,6 @@ pub fn routes(route: &mut Router) {
         });
     });
 
-    route.fallback(async || laravel::abort(404));
+    // Pages live at the paths of their slugs, so they take whatever no route or file in `public/` claims...
+    route.fallback(site_pages::show);
 }

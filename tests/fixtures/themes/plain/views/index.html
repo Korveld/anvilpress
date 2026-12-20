@@ -5,6 +5,7 @@
 {% include "parts.header" %}
 {%- if status %}<p>Plain index: {{ status }} {{ message }}</p>
 {%- elif post %}<p>Plain index: post {{ post.title }}</p>
+{%- elif page %}<p>Plain index: page {{ page.title }}</p>
 {%- elif posts %}<p>Plain index: {{ posts|length }} posts</p>
 {%- else %}<p>Plain index: empty</p>{% endif %}
 </body>

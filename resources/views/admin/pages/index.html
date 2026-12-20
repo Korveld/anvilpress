@@ -48,7 +48,11 @@
                                     {%- if row.depth %}<span class="text-fg-muted" aria-hidden="true">{% for _ in range(row.depth) %}— {% endfor %}</span>{% endif -%}
                                     {{ row.page.title }}
                                 </a>
-                                <span class="block text-xs text-fg-muted">{{ row.path }}</span>
+                                {%- if row.page.status == "published" and not filters.trashed %}
+                                    <a href="{{ url(row.path) }}" target="_blank" rel="noreferrer" class="block text-xs text-fg-muted hover:text-accent-fg">{{ row.path }}<span class="sr-only"> (opens the page on the site)</span></a>
+                                {%- else %}
+                                    <span class="block text-xs text-fg-muted">{{ row.path }}</span>
+                                {%- endif %}
                             </td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ row.page.author.name }}</td>
                             <td class="px-4 py-3.5">{{ ui.status_badge(row.page.status) }}</td>

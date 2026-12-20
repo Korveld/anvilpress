@@ -1,8 +1,11 @@
+use std::collections::HashSet;
+
 use laravel::auth::policy;
 use laravel::db::Condition;
 use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::time::{Timestamp, ToSpan};
 
+use crate::models::post::shorten;
 use crate::models::{Status, User};
 use crate::support::blocks::{self, Document};
 
@@ -68,6 +71,30 @@ impl Page {
 
     pub fn is_trashed(&self) -> bool {
         self.deleted_at.is_some()
+    }
+
+    /// The page's address: its ancestors' slugs from the root, then its own, as `/company/team`...
+    pub async fn path(&self) -> laravel::Result<String> {
+        let mut slugs = vec![self.slug.clone()];
+        let mut seen = HashSet::from([self.id]);
+        let mut next = self.parent_id;
+
+        while let Some(id) = next.filter(|id| seen.insert(*id)) {
+            let Some(parent) = Page::find(id).await? else {
+                break;
+            };
+            next = parent.parent_id;
+            slugs.push(parent.slug);
+        }
+
+        slugs.reverse();
+
+        Ok(format!("/{}", slugs.join("/")))
+    }
+
+    /// The start of the content as plain text, for the meta description...
+    pub fn summary(&self) -> String {
+        shorten(blocks::to_plain_text(&self.content))
     }
 }
 

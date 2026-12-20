@@ -73,10 +73,15 @@ impl Post {
             markdown::to_plain_text(&self.excerpt)
         };
 
-        match text.char_indices().nth(160) {
-            Some((end, _)) => format!("{}…", text[..end].trim_end()),
-            None => text,
-        }
+        shorten(text)
+    }
+}
+
+/// Cuts text for a meta description or a list, at 160 characters...
+pub(crate) fn shorten(text: String) -> String {
+    match text.char_indices().nth(160) {
+        Some((end, _)) => format!("{}…", text[..end].trim_end()),
+        None => text,
     }
 }
 

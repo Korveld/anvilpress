@@ -146,6 +146,7 @@ dependencies = [
  "image",
  "laravel-rust",
  "mimalloc",
+ "percent-encoding",
  "pulldown-cmark",
  "serde",
  "serde_json",
