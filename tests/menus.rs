@@ -80,20 +80,20 @@ async fn the_primary_menu_shows_in_the_header(app: Application) -> laravel::Resu
         .assert_see_html(r#"<nav class="site-nav" aria-label="Main">"#)
         .assert_see_html(r#"<button class="site-nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav-menu" hidden>Menu</button>"#)
         .assert_see_in_order(&["About us", "Team", "Launch", "News", "#rust", "Write to us"])
-        .assert_see_html(r#"<a href="http://localhost:8000/company">About us</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/company/team">Team</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/blog/launch">Launch</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/category/news">News</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/tag/rust">#rust</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/company">About us</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/company/team">Team</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/blog/launch">Launch</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/category/news">News</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/tag/rust">#rust</a>"#)
         .assert_see_html(r#"<a href="mailto:hi@example.com">Write to us</a>"#)
-        .assert_see_html(r#"<script src="http://localhost:8000/themes/anvil/navigation.js?v="#);
+        .assert_see_html(r#"<script src="http://localhost/themes/anvil/navigation.js?v="#);
 
     app.get("/company/team")
         .await
         .assert_ok()
         .assert_see_html(r#"<li class="is-current">"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/company/team" aria-current="page">Team</a>"#)
-        .assert_dont_see_html(r#"<a href="http://localhost:8000/company" aria-current="page">"#);
+        .assert_see_html(r#"<a href="http://localhost/company/team" aria-current="page">Team</a>"#)
+        .assert_dont_see_html(r#"<a href="http://localhost/company" aria-current="page">"#);
 
     Ok(())
 }
@@ -182,7 +182,7 @@ async fn menu_addresses_follow_their_targets(app: Application) -> laravel::Resul
 
     app.get("/")
         .await
-        .assert_see_html(r#"<a href="http://localhost:8000/write-to-us">Write to us</a>"#);
+        .assert_see_html(r#"<a href="http://localhost/write-to-us">Write to us</a>"#);
 
     Ok(())
 }
@@ -254,7 +254,7 @@ async fn missing_pages_show_the_menu_too(app: Application) -> laravel::Result<()
     app.get("/no-such-page")
         .await
         .assert_not_found()
-        .assert_see_html(r#"<a href="http://localhost:8000/somewhere">Somewhere</a>"#);
+        .assert_see_html(r#"<a href="http://localhost/somewhere">Somewhere</a>"#);
     app.get("/admin/login").await.assert_ok().assert_dont_see("Somewhere");
 
     Ok(())

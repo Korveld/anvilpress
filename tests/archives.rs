@@ -151,10 +151,10 @@ async fn post_cards_show_the_cover_date_summary_and_categories(app: Application)
         .await
         .assert_ok()
         .assert_see_html(
-            r#"<img src="http://localhost:8000/media/cover.jpg" alt="" width="800" height="600" loading="lazy">"#,
+            r#"<img src="http://localhost/media/cover.jpg" alt="" width="800" height="600" loading="lazy">"#,
         )
         .assert_see("The first words of the post.")
-        .assert_see_html(r#"<a href="http://localhost:8000/category/news">News</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/category/news">News</a>"#)
         .assert_see_html("<time datetime=");
 
     Ok(())
@@ -181,8 +181,8 @@ async fn a_post_links_its_categories_and_tags(app: Application) -> laravel::Resu
     app.get("/blog/linked")
         .await
         .assert_ok()
-        .assert_see_html(r#"<a href="http://localhost:8000/category/news">News</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/tag/rust">#rust</a>"#);
+        .assert_see_html(r#"<a href="http://localhost/category/news">News</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/tag/rust">#rust</a>"#);
 
     Ok(())
 }

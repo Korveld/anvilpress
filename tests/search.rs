@@ -127,12 +127,12 @@ async fn search_results_are_paginated(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok()
         .assert_see("3 posts match “rust”.")
-        .assert_see_html(r#"href="http://localhost:8000/search?q=rust&amp;page=2" rel="next""#);
+        .assert_see_html(r#"href="http://localhost/search?q=rust&amp;page=2" rel="next""#);
     app.get("/search?q=rust&page=2")
         .await
         .assert_ok()
         .assert_see_html("<title>Search results for “rust” – Page 2 – ")
-        .assert_see_html(r#"href="http://localhost:8000/search?q=rust" rel="prev""#);
+        .assert_see_html(r#"href="http://localhost/search?q=rust" rel="prev""#);
     app.get("/search?q=rust&page=3").await.assert_not_found();
     app.get("/search?q=rust&page=1")
         .await
@@ -155,9 +155,7 @@ async fn the_terms_are_escaped(app: Application) {
 async fn every_page_has_a_search_form(app: Application) {
     app.get("/")
         .await
-        .assert_see_html(
-            r#"<form class="search-form" action="http://localhost:8000/search" method="get" role="search">"#,
-        )
+        .assert_see_html(r#"<form class="search-form" action="http://localhost/search" method="get" role="search">"#)
         .assert_see_html(r#"<label for="site-search" class="visually-hidden">Search the site</label>"#);
 }
 

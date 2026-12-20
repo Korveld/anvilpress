@@ -18,9 +18,9 @@ async fn the_demo_content_shows_on_the_site(app: Application) -> laravel::Result
     app.get("/blog/hello-anvilpress").await.assert_ok();
     app.get("/")
         .await
-        .assert_see_html(r#"<a href="http://localhost:8000/about">About</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/about/team">Team</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/category/news">News</a>"#);
+        .assert_see_html(r#"<a href="http://localhost/about">About</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/about/team">Team</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/category/news">News</a>"#);
     app.get("/blog/draft").await.assert_status(404);
     app.get("/blog/coming-soon").await.assert_status(404);
 

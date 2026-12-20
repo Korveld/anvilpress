@@ -108,7 +108,7 @@ async fn the_site_renders_with_the_base_theme_by_default(app: Application) {
         .await
         .assert_ok()
         .assert_view_is("anvil::home")
-        .assert_see_html(r#"<link rel="stylesheet" href="http://localhost:8000/themes/anvil/site.css?v="#);
+        .assert_see_html(r#"<link rel="stylesheet" href="http://localhost/themes/anvil/site.css?v="#);
 }
 
 #[laravel::test]

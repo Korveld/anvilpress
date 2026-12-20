@@ -39,15 +39,15 @@ async fn pages_are_found_by_the_path_of_their_slugs(app: Application) -> laravel
         .assert_see_html("<h1>Lead</h1>")
         .assert_see_html("<p>The lead runs the team.</p>")
         .assert_see_html(r#"<meta name="description" content="The lead runs the team.">"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/company">Company</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/company/team">Team</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/company">Company</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/company/team">Team</a>"#)
         .assert_see_html(r#"<span aria-current="page">Lead</span>"#);
     app.get("/company/team")
         .await
         .assert_ok()
         .assert_see("In this section")
-        .assert_see_html(r#"<a href="http://localhost:8000/company/team/alumni">Alumni</a>"#)
-        .assert_see_html(r#"<a href="http://localhost:8000/company/team/lead">Lead</a>"#);
+        .assert_see_html(r#"<a href="http://localhost/company/team/alumni">Alumni</a>"#)
+        .assert_see_html(r#"<a href="http://localhost/company/team/lead">Lead</a>"#);
     app.get("/company")
         .await
         .assert_ok()
@@ -184,11 +184,11 @@ async fn the_editor_links_to_a_page_on_the_site(app: Application) -> laravel::Re
         .acting_as(&editor)
         .await
         .assert_inertia()
-        .equals("urls.public", serde_json::json!("http://localhost:8000/company/team"));
+        .equals("urls.public", serde_json::json!("http://localhost/company/team"));
     app.get("/admin/pages")
         .acting_as(&editor)
         .await
-        .assert_see_html(r#"<a href="http://localhost:8000/company/team" target="_blank""#);
+        .assert_see_html(r#"<a href="http://localhost/company/team" target="_blank""#);
 
     Ok(())
 }

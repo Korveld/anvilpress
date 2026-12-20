@@ -186,7 +186,7 @@ async fn admins_clear_the_cache_by_hand(app: Application) -> laravel::Result<()>
         .await
         .assert_see("Cached pages")
         .assert_see("for up to 60 minutes")
-        .assert_see_html(r#"action="http://localhost:8000/admin/cached-pages""#);
+        .assert_see_html(r#"action="http://localhost/admin/cached-pages""#);
     app.delete("/admin/cached-pages")
         .acting_as(&admin)
         .await

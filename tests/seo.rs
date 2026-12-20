@@ -3,7 +3,7 @@ use app::support::blocks;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 
-const SITE: &str = "http://localhost:8000";
+const SITE: &str = "http://localhost";
 
 async fn settings(change: impl FnOnce(&mut SiteSettings)) -> laravel::Result<()> {
     let mut settings = SiteSettings::load().await?;

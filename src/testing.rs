@@ -11,6 +11,9 @@ pub fn configure() -> ApplicationBuilder {
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
             ("APP_ENV", "testing"),
+            // Titles and absolute addresses in assertions must not depend on whoever runs the tests' `.env`...
+            ("APP_NAME", "AnvilPress"),
+            ("APP_URL", "http://localhost"),
             ("APP_DEBUG", "true"),
             ("BCRYPT_ROUNDS", "4"),
             ("BROADCAST_CONNECTION", "discard"),

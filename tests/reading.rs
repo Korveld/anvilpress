@@ -42,17 +42,17 @@ async fn the_home_page_lists_posts_a_page_at_a_time(app: Application) -> laravel
         .assert_dont_see("Post 3")
         .assert_see_html(r#"<nav class="pagination" aria-label="Pagination">"#)
         .assert_see_html(
-            r#"<a href="http://localhost:8000" aria-current="page"><span class="visually-hidden">Page </span>1</a>"#,
+            r#"<a href="http://localhost" aria-current="page"><span class="visually-hidden">Page </span>1</a>"#,
         )
-        .assert_see_html(r#"href="http://localhost:8000?page=2" rel="next""#)
+        .assert_see_html(r#"href="http://localhost?page=2" rel="next""#)
         .assert_dont_see_html(r#"rel="prev""#);
     app.get("/?page=2")
         .await
         .assert_ok()
         .assert_see_html("<title>AnvilPress – Page 2</title>")
         .assert_see_in_order(&["Post 3", "Post 2"])
-        .assert_see_html(r#"href="http://localhost:8000" rel="prev""#)
-        .assert_see_html(r#"href="http://localhost:8000?page=3" rel="next""#);
+        .assert_see_html(r#"href="http://localhost" rel="prev""#)
+        .assert_see_html(r#"href="http://localhost?page=3" rel="next""#);
     app.get("/?page=3")
         .await
         .assert_ok()
@@ -105,7 +105,7 @@ async fn archives_are_paginated_too(app: Application) -> laravel::Result<()> {
         .assert_see_html("<title>News – Page 2 – ")
         .assert_see("Post 1")
         .assert_dont_see("Post 3")
-        .assert_see_html(r#"href="http://localhost:8000/category/news" rel="prev""#);
+        .assert_see_html(r#"href="http://localhost/category/news" rel="prev""#);
     app.get("/category/news?page=3").await.assert_not_found();
     app.get("/category/news?page=1")
         .await
@@ -134,11 +134,11 @@ async fn the_posts_live_on_the_home_page_unless_a_page_is_chosen(app: Applicatio
     app.get("/blog")
         .await
         .assert_status(301)
-        .assert_header("location", "http://localhost:8000");
+        .assert_header("location", "http://localhost");
     app.get("/blog?page=2")
         .await
         .assert_status(301)
-        .assert_header("location", "http://localhost:8000?page=2");
+        .assert_header("location", "http://localhost?page=2");
 
     Ok(())
 }
@@ -169,7 +169,7 @@ async fn a_page_can_be_the_home_page(app: Application) -> laravel::Result<()> {
         .assert_ok()
         .assert_view_is("anvil::home")
         .assert_see_in_order(&["Post 3", "Post 2"])
-        .assert_see_html(r#"href="http://localhost:8000/blog?page=2" rel="next""#);
+        .assert_see_html(r#"href="http://localhost/blog?page=2" rel="next""#);
     app.get("/blog?page=2").await.assert_ok().assert_see("Post 1");
     app.get("/blog?page=1")
         .await
