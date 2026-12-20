@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::routing::{Action, resource};
 use laravel::session::StartSession;
 
-use crate::http::handlers::admin::{categories, pages, posts, tags, users};
+use crate::http::handlers::admin::{categories, menus, pages, posts, tags, users};
 use crate::http::handlers::{admin, blog, category_archives, home, search, site_pages, tag_archives, theme_assets};
 use crate::http::middleware::{canonical_page, share_admin_context, share_site_settings};
 
@@ -44,6 +44,7 @@ pub fn routes(route: &mut Router) {
             route.get("/themes", admin::themes::index);
             route.post("/themes/{theme}/activation", admin::theme_activations::store);
             route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);
+            resource!(menus).except([Action::Create, Action::Show]);
 
             resource!(posts).except([Action::Show]);
             route.post("/posts/{post}/publication", admin::published_posts::store);

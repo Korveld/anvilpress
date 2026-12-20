@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use laravel::container::Registrar;
-use laravel::view::minijinja::value::Rest;
+use laravel::view::minijinja::value::{Rest, Value};
 use laravel::view::minijinja::{self, Environment, ErrorKind, State};
 use laravel::view::{IntoViewData, View};
 use serde::{Deserialize, Serialize};
@@ -338,6 +338,15 @@ fn add_helpers(environment: &mut Environment<'static>, themes: &Arc<Themes>) {
             Ok(theme_in(state, &assets)?.asset_url(path))
         },
     );
+
+    // `menu("primary")`: the tree of links in a location, or nothing when no menu is there...
+    environment.add_function("menu", |state: &State, location: &str| -> Value {
+        state
+            .lookup("menus")
+            .and_then(|menus| menus.get_attr(location).ok())
+            .filter(|menu| !menu.is_undefined() && !menu.is_none())
+            .unwrap_or_else(|| Value::from(Vec::<Value>::new()))
+    });
 
     let templates = Arc::clone(themes);
     environment.add_function(

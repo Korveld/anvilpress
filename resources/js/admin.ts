@@ -2,6 +2,7 @@ import Alpine from 'alpinejs';
 import htmx from 'htmx.org';
 
 import { releaseReloadStreamsOnPageHide } from './dev-reload';
+import { menuEditor } from './menus/editor';
 
 // Nothing here relies on hx-on or js: expressions, and refusing eval keeps the admin ready for a strict CSP...
 htmx.config.allowEval = false;
@@ -71,6 +72,8 @@ Alpine.data('uploader', () => ({
         this.upload();
     },
 }));
+
+Alpine.data('menuEditor', menuEditor);
 
 document.addEventListener('htmx:configRequest', (event) => {
     const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;

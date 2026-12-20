@@ -801,3 +801,114 @@ h4 {
         width: auto;
     }
 }
+
+/* The main menu: links in the header, with their sublists as dropdowns on wide screens and a Menu button on narrow ones */
+
+.site-nav {
+    flex: 1;
+    min-width: 0;
+}
+
+.site-nav ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.site-nav a {
+    display: block;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    font-size: 0.9375rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.site-nav a:hover {
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+}
+
+.site-nav .is-current > a {
+    color: var(--text-primary);
+}
+
+.site-nav a[aria-current='page'] {
+    color: var(--accent-text);
+}
+
+.site-nav-toggle {
+    padding: 0.5rem 0.875rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.site-nav-toggle[aria-expanded='true'] {
+    background: var(--bg-elevated);
+}
+
+@media (max-width: 47.99rem) {
+    .site-nav {
+        flex-basis: 100%;
+        order: 3;
+    }
+
+    .site-nav.has-toggle:not(.is-open) .site-nav-menu {
+        display: none;
+    }
+
+    .site-nav-menu {
+        margin-top: 0.75rem;
+    }
+
+    .site-nav-menu ul {
+        padding-left: 1rem;
+    }
+}
+
+@media (min-width: 48rem) {
+    .site-nav-toggle {
+        display: none;
+    }
+
+    .site-nav-menu {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+
+    .site-nav-menu > li {
+        position: relative;
+    }
+
+    .site-nav-menu ul {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        z-index: 5;
+        display: none;
+        min-width: 12rem;
+        padding: 0.375rem;
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius);
+        background: var(--bg-surface);
+        box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+    }
+
+    .site-nav-menu ul ul {
+        top: -0.375rem;
+        left: 100%;
+    }
+
+    .site-nav-menu li:hover > ul,
+    .site-nav-menu li:focus-within > ul {
+        display: block;
+    }
+}

@@ -2,7 +2,7 @@
 {% from "admin.components.icons" import icon %}
 {% from "admin.components.logo" import logo %}
 {# [label, path, icon, exact, visible]: an exact item is active only on its own path, the others on their subpages too. #}
-{% set menu = [
+{% set nav_items = [
     ["Dashboard", "/admin", "house", true, true],
     ["Posts", "/admin/posts", "pencil-line", false, true],
     ["Pages", "/admin/pages", "file-text", false, can_manage_pages],
@@ -10,6 +10,7 @@
     ["Tags", "/admin/tags", "tags", false, can_manage_terms],
     ["Media", "/admin/media", "image", false, true],
     ["Themes", "/admin/themes", "paintbrush", false, can_manage_appearance],
+    ["Menus", "/admin/menus", "list-tree", false, can_manage_appearance],
     ["Users", "/admin/users", "users", false, can_manage_users],
     ["Settings", "/admin/settings", "settings", false, can_manage_settings],
     ["Styleguide", "/admin/styleguide", "palette", false, true],
@@ -29,7 +30,7 @@
                 </a>
 
                 <nav aria-label="Main" class="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:py-4">
-                    {%- for item in menu if item[4] %}
+                    {%- for item in nav_items if item[4] %}
                         {%- set active = (current_path == item[1] or current_path == item[1] ~ "/") if item[3] else current_path is startingwith(item[1]) %}
                         <a href="{{ url(item[1]) }}"
                            {% if active %}aria-current="page"{% endif %}

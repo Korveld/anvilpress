@@ -1,0 +1,37 @@
+{% extends "admin.layouts.app" %}
+
+{% block title %}Menus{% endblock %}
+
+{% block content %}
+    <div class="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
+        {% call ui.card("Add menu") %}
+            <form method="POST" action="{{ route("menus::store") }}" class="space-y-4">
+                {{ csrf_field() }}
+                {{ ui.input("name", "Name", hint="For you, such as “Header” or “Footer links”. Visitors don't see it.", attrs={"required": true, "maxlength": 100}) }}
+                {{ ui.button("Add menu", attrs={"type": "submit"}) }}
+            </form>
+        {% endcall %}
+
+        <div class="min-w-0 space-y-4">
+            {%- if menus %}
+                {% call ui.table(["Name", "Shown in", "Items"]) %}
+                    {%- for row in menus %}
+                        <tr class="hover:bg-elevated/50">
+                            <td class="px-4 py-3.5">
+                                <a href="{{ route("menus::edit", row.menu) }}" class="font-medium text-fg hover:text-accent-fg">{{ row.menu.name }}</a>
+                            </td>
+                            <td class="px-4 py-3.5 text-fg-secondary">
+                                {%- if row.location %}{{ row.location }}{% elif row.menu.location %}<span class="text-fg-muted">Not in the active theme</span>{% else %}<span class="text-fg-muted">Nowhere yet</span>{% endif -%}
+                            </td>
+                            <td class="px-4 py-3.5 text-fg-secondary">{{ row.items }}</td>
+                        </tr>
+                    {%- endfor %}
+                {% endcall %}
+            {%- else %}
+                <div class="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
+                    <p class="text-sm text-fg-secondary">No menus yet. Add one, fill it with pages and links, then choose where the theme shows it.</p>
+                </div>
+            {%- endif %}
+        </div>
+    </div>
+{% endblock %}

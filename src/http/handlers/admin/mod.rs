@@ -5,6 +5,7 @@ pub mod editor;
 pub mod media;
 pub mod media_folders;
 pub mod media_library;
+pub mod menus;
 pub mod pages;
 pub mod posts;
 pub mod previews;

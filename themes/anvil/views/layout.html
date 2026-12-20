@@ -11,6 +11,7 @@
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
         <link rel="preload" href="{{ theme_asset("fonts/inter-latin-wght-normal.woff2") }}" as="font" type="font/woff2" crossorigin>
         <link rel="stylesheet" href="{{ theme_asset("site.css") }}">
+        <script src="{{ theme_asset("navigation.js") }}" defer></script>
     </head>
     <body>
         <a class="skip-link" href="#content">Skip to content</a>
@@ -23,8 +24,19 @@
                     <p class="site-description">{{ site.description }}</p>
                     {%- endif %}
                 </div>
-                {#- The primary menu (`primary` in theme.toml) goes here once menus exist. #}
-                {%- block navigation %}{% endblock %}
+                {%- block navigation %}
+                {%- set primary = menu("primary") %}
+                {%- if primary %}
+                <nav class="site-nav" aria-label="Main">
+                    <button class="site-nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav-menu" hidden>Menu</button>
+                    <ul id="site-nav-menu" class="site-nav-menu" role="list">
+                        {%- for link in primary %}
+                            {% include "parts.menu-item" %}
+                        {%- endfor %}
+                    </ul>
+                </nav>
+                {%- endif %}
+                {%- endblock %}
                 {%- block search %}
                 <form class="search-form" action="{{ url('/search') }}" method="get" role="search">
                     <label for="site-search" class="visually-hidden">Search the site</label>
