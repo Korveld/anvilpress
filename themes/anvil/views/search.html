@@ -1,12 +1,6 @@
 {% extends "layout" %}
 
-{% block title %}{{ "Search results for “" ~ search.terms ~ "”" if posts is not none else "Search" }}{% if pagination and pagination.current > 1 %} - Page {{ pagination.current }}{% endif %}{% endblock %}
-
 {% block search %}{% endblock %}
-
-{% block meta %}
-        <meta name="robots" content="noindex">
-{% endblock %}
 
 {% block content %}
     <header class="page-header">

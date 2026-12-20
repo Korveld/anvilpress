@@ -1,13 +1,5 @@
 {% extends "layout" %}
 
-{% block title %}Latest posts{% if pagination.current > 1 %} - Page {{ pagination.current }}{% endif %}{% endblock %}
-
-{% block meta %}
-        {%- if site.description %}
-        <meta name="description" content="{{ site.description }}">
-        {%- endif %}
-{% endblock %}
-
 {% block content %}
     <h1 class="page-title">Latest posts</h1>
 

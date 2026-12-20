@@ -162,7 +162,7 @@ async fn missing_pages_render_with_the_active_theme(app: Application) -> laravel
         .await
         .assert_not_found()
         .assert_see("Page not found")
-        .assert_see_html(r#"<meta name="robots" content="noindex">"#)
+        .assert_see_html(r#"<meta name="robots" content="noindex, follow">"#)
         .assert_see_html("/themes/anvil/site.css");
     app.get("/blog/no-such-post")
         .await

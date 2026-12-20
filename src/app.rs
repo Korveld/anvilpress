@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::head::{Head, Robots};
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
 use laravel::{Application, inertia, model};
 
@@ -29,6 +30,10 @@ pub fn configure() -> ApplicationBuilder {
             views.minijinja(|environment| {
                 environment.add_filter("file_size", crate::support::files::human_size);
             });
+        })
+        .with_head(|head, _| {
+            head.errors(Head::new().robots([Robots::NoIndex, Robots::Follow]));
+            head.error(404, Head::new().title("Page not found"));
         })
         .with_routing(|routing, _| {
             routing

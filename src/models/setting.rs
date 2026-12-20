@@ -69,8 +69,13 @@ pub struct SiteSettings {
     /// The page the home page shows, as WordPress's "a static page"; none for the latest posts. With a page there,
     /// the posts move to `/blog`...
     pub front_page_id: Option<u64>,
-    /// How many posts a page of the blog, an archive or the search shows...
+    /// How many posts a page of the blog, an archive or the search shows, and the feed...
     pub posts_per_page: u64,
+    /// The feed carries each post's whole text rather than its summary...
+    pub feed_full_text: bool,
+    /// Asks search engines not to index the site, as WordPress's "Discourage search engines": `noindex` on every
+    /// page, `Disallow: /` in robots.txt and no sitemap...
+    pub discourage_search_engines: bool,
 }
 
 /// The site's time zone right now, for the settings page: both clocks and the next daylight saving change...
@@ -108,6 +113,8 @@ impl SiteSettings {
                 .parse()
                 .unwrap_or(10)
                 .clamp(1, MAX_POSTS_PER_PAGE),
+            feed_full_text: take("feed_full_text", "0".to_owned()) == "1",
+            discourage_search_engines: take("discourage_search_engines", "0".to_owned()) == "1",
         })
     }
 
@@ -166,6 +173,14 @@ impl SiteSettings {
             Setting {
                 key: "posts_per_page",
                 value: &self.posts_per_page.to_string()
+            },
+            Setting {
+                key: "feed_full_text",
+                value: flag(self.feed_full_text)
+            },
+            Setting {
+                key: "discourage_search_engines",
+                value: flag(self.discourage_search_engines)
             },
         ]);
 
@@ -234,6 +249,10 @@ impl SiteSettings {
         names.sort();
         names
     }
+}
+
+fn flag(on: bool) -> &'static str {
+    if on { "1" } else { "0" }
 }
 
 pub struct SettingsPolicy;

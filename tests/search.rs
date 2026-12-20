@@ -99,7 +99,7 @@ async fn blank_and_overlong_searches_show_only_the_form(app: Application) -> lar
     app.get("/search")
         .await
         .assert_ok()
-        .assert_see_html(r#"<meta name="robots" content="noindex">"#)
+        .assert_see_html(r#"<meta name="robots" content="noindex, follow">"#)
         .assert_see_html(r#"<form class="search-form search-form-large""#)
         .assert_dont_see("Anything")
         .assert_dont_see("match");
@@ -131,7 +131,7 @@ async fn search_results_are_paginated(app: Application) -> laravel::Result<()> {
     app.get("/search?q=rust&page=2")
         .await
         .assert_ok()
-        .assert_see_html("<title>Search results for “rust” - Page 2 - ")
+        .assert_see_html("<title>Search results for “rust” – Page 2 – ")
         .assert_see_html(r#"href="http://localhost:8000/search?q=rust" rel="prev""#);
     app.get("/search?q=rust&page=3").await.assert_not_found();
     app.get("/search?q=rust&page=1")

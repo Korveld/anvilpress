@@ -1,8 +1,6 @@
 {#- Categories and tags: `term` is the category or tag, `taxonomy` says which. -#}
 {% extends "layout" %}
 
-{% block title %}{{ term.name }}{% if pagination.current > 1 %} - Page {{ pagination.current }}{% endif %}{% endblock %}
-
 {% block content %}
     <header class="page-header">
         <p class="kicker">{{ "Category" if taxonomy == "category" else "Tag" }}</p>

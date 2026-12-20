@@ -1,3 +1,4 @@
+use laravel::head::{self, Head};
 use laravel::prelude::*;
 use laravel::view::{Html, View};
 use percent_encoding::percent_decode_str;
@@ -86,6 +87,11 @@ pub async fn render(
 
     let body = Html::raw(blocks::render(&page.content));
     let description = page.summary();
+    let mut head = Head::new().title(&page.title);
+    if !description.is_empty() {
+        head = head.description(&description);
+    }
+    head::merge(head);
     let theme = themes::current().await?;
 
     Ok(theme

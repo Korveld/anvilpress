@@ -237,7 +237,7 @@ async fn the_featured_image_shows_on_the_post_and_in_link_previews(app: Applicat
         .await
         .assert_ok()
         .assert_see_html(r#"class="entry-cover""#)
-        .assert_see_html(r#"<meta property="og:title" content="Covered">"#)
+        .assert_see_html(r#"<meta property="og:title" content="Covered – "#)
         .assert_see_html(r#"<meta property="og:image" content="http"#)
         .assert_see_html(r#"/media/cover.jpg">"#)
         .assert_see_html(r#"<meta name="twitter:card" content="summary_large_image">"#);

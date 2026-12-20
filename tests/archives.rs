@@ -48,7 +48,7 @@ async fn a_category_lists_its_published_posts(app: Application) -> laravel::Resu
         .await
         .assert_ok()
         .assert_view_is("anvil::archive")
-        .assert_see_html("<title>News - ")
+        .assert_see_html("<title>News – ")
         .assert_see("Category")
         .assert_see("Fresh news")
         .assert_see_html("/blog/fresh-news")

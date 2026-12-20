@@ -35,7 +35,7 @@ async fn pages_are_found_by_the_path_of_their_slugs(app: Application) -> laravel
         .await
         .assert_ok()
         .assert_view_is("anvil::page")
-        .assert_see_html("<title>Lead - ")
+        .assert_see_html("<title>Lead – ")
         .assert_see_html("<h1>Lead</h1>")
         .assert_see_html("<p>The lead runs the team.</p>")
         .assert_see_html(r#"<meta name="description" content="The lead runs the team.">"#)

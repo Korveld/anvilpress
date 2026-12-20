@@ -8,7 +8,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 
 use crate::http::handlers::{blog, category_archives, tag_archives};
-use crate::models::{Category, Menu, MenuItem, MenuItemKind, Page, Post, SiteSettings, Tag};
+use crate::models::{Category, Menu, MenuItem, MenuItemKind, Page, Post, Tag};
 use crate::support::themes::Theme;
 
 /// A link in a theme's menu. `current` marks the page being shown and the items above it; `is_page` only the item
@@ -108,7 +108,11 @@ impl Targets {
         let mut targets = Self::default();
 
         if !wanted(MenuItemKind::Page).is_empty() {
-            targets.pages = published_page_paths().await?;
+            targets.pages = Page::published_paths()
+                .await?
+                .into_iter()
+                .map(|(id, (page, path))| (id, (page.title, path)))
+                .collect();
         }
 
         let posts = wanted(MenuItemKind::Post);
@@ -156,47 +160,6 @@ impl Targets {
             MenuItemKind::Custom => item.url.clone().map(|url| (item.label.clone(), url)),
         }
     }
-}
-
-/// Every published page whose ancestors are published too, with its path; the home page's page is at `/`...
-async fn published_page_paths() -> laravel::Result<HashMap<u64, (String, String)>> {
-    let pages: HashMap<u64, Page> = Page::query()
-        .filter(Page::published())
-        .get()
-        .await?
-        .into_iter()
-        .map(|page| (page.id, page))
-        .collect();
-    let front_page = SiteSettings::current().await?.front_page_id;
-
-    let mut paths = HashMap::with_capacity(pages.len());
-    for page in pages.values() {
-        let mut slugs = vec![page.slug.as_str()];
-        let mut next = page.parent_id;
-        let mut reachable = true;
-        while let Some(id) = next {
-            // A missing parent isn't published; the length check stops at a loop of parents...
-            let Some(parent) = pages.get(&id).filter(|_| slugs.len() <= pages.len()) else {
-                reachable = false;
-                break;
-            };
-            slugs.push(&parent.slug);
-            next = parent.parent_id;
-        }
-        if !reachable {
-            continue;
-        }
-
-        slugs.reverse();
-        let path = if front_page == Some(page.id) {
-            "/".to_owned()
-        } else {
-            format!("/{}", slugs.join("/"))
-        };
-        paths.insert(page.id, (page.title.clone(), path));
-    }
-
-    Ok(paths)
 }
 
 /// `route!` gives absolute addresses; menus keep paths, so they compare with the current page's...

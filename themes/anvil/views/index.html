@@ -1,8 +1,6 @@
 {#- The last template of the hierarchy: anything the theme has no more specific template for renders here. -#}
 {% extends "layout" %}
 
-{% block title %}{{ post.title if post else site.name }}{% endblock %}
-
 {% block content %}
     {%- if post %}
         <article class="entry">

@@ -53,3 +53,6 @@ opt-level = 3
 
 [profile.dev.package.moxcms]
 opt-level = 3
+
+[dev-dependencies]
+roxmltree = "0.21.3"

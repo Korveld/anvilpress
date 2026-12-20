@@ -15,6 +15,10 @@ pub struct UpdateReading {
     front_page_id: Option<u64>,
     #[validate(required, between(1, 100))]
     posts_per_page: u64,
+    #[serde(default)]
+    feed_full_text: bool,
+    #[serde(default)]
+    discourage_search_engines: bool,
 }
 
 pub async fn edit(Authenticated(user): Authenticated<User>) -> laravel::Result<View> {
@@ -49,6 +53,8 @@ pub async fn update(Valid(form): Valid<UpdateReading>) -> laravel::Result<Redire
     SiteSettings {
         front_page_id,
         posts_per_page: form.posts_per_page,
+        feed_full_text: form.feed_full_text,
+        discourage_search_engines: form.discourage_search_engines,
         ..SiteSettings::load().await?
     }
     .save()

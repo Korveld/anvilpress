@@ -2,11 +2,13 @@
 //! page at a time.
 
 use laravel::db::Condition;
+use laravel::head;
 use laravel::pagination::Paginator;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::models::{Category, Media, MediaSize, Post, SiteSettings};
+use crate::support::seo;
 
 /// A cover image: the post's featured image when it is an image...
 #[derive(Debug, Serialize)]
@@ -157,6 +159,7 @@ impl Feed {
         }
 
         let pagination = Pagination::of(&posts);
+        head::merge(seo::paged(&pagination));
         let total = posts.total();
         let mut cards = Vec::with_capacity(posts.items().len());
         for post in posts.into_items() {

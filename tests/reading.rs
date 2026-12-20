@@ -49,7 +49,7 @@ async fn the_home_page_lists_posts_a_page_at_a_time(app: Application) -> laravel
     app.get("/?page=2")
         .await
         .assert_ok()
-        .assert_see_html("<title>Latest posts - Page 2 - ")
+        .assert_see_html("<title>AnvilPress – Page 2</title>")
         .assert_see_in_order(&["Post 3", "Post 2"])
         .assert_see_html(r#"href="http://localhost:8000" rel="prev""#)
         .assert_see_html(r#"href="http://localhost:8000?page=3" rel="next""#);
@@ -102,7 +102,7 @@ async fn archives_are_paginated_too(app: Application) -> laravel::Result<()> {
     app.get("/category/news?page=2")
         .await
         .assert_ok()
-        .assert_see_html("<title>News - Page 2 - ")
+        .assert_see_html("<title>News – Page 2 – ")
         .assert_see("Post 1")
         .assert_dont_see("Post 3")
         .assert_see_html(r#"href="http://localhost:8000/category/news" rel="prev""#);
