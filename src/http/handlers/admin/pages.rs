@@ -172,7 +172,7 @@ async fn drafted(
     let draft = PageDraft {
         title: title.to_owned(),
         slug,
-        content: catalog::document(&editor::content(content)?)?,
+        content: catalog::document(&editor::document(content).await?)?,
     };
     let saving = Saving {
         id,
@@ -299,6 +299,7 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
             author => user.name.clone(),
             parents => parents,
             urls => urls,
+            plugin_blocks => editor::plugin_blocks().await?,
             trash_days => actions::posts::TRASH_DAYS,
         },
     ))

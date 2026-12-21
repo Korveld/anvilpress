@@ -434,6 +434,7 @@ async fn the_plugin_api_s_document_has_the_core_s_shape() -> laravel::Result<()>
         { "type": "image", "data": { "media_id": 4, "url": "/media/a.png", "alt": "A", "caption": "C", "width": 10, "height": 20 } },
         { "type": "image", "data": { "media_id": null, "url": "https://example.com/b.png", "alt": "", "caption": "" } },
         { "type": "classic", "data": { "markdown": "| a |\n| - |\n| 1 |" } },
+        { "type": "plugin", "data": { "plugin": "toc", "name": "contents", "attrs": { "depth": 3, "title": "On this page" } } },
     ] }))
     .expect("a valid document");
 

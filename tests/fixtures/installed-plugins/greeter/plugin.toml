@@ -1,7 +1,7 @@
 name = "Greeter"
 version = "1.2.0"
 api = 1
-description = "Greets readers instead of the post."
+description = "Greets readers with a block."
 author = "The AnvilPress contributors"
 license = "MIT"
 homepage = "https://example.com/greeter"
@@ -11,8 +11,19 @@ content = ["read"]
 storage = true
 http = ["api.example.com"]
 
-[[hook]]
-name = "content.render"
+[[block]]
+name = "greeting"
+title = "Greeting"
+description = "A greeting for readers."
+icon = "megaphone"
+keywords = ["hello", "welcome"]
+
+[[block.field]]
+key = "mood"
+label = "Mood"
+type = "select"
+default = "cheerful"
+options = [{ value = "cheerful", label = "Cheerful" }, { value = "calm", label = "Calm" }]
 
 [[setting]]
 key = "greeting"

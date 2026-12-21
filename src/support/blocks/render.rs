@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
@@ -10,13 +11,23 @@ static RENDERED_INLINE: LazyLock<ammonia::Builder<'static>> =
 
 static NO_TAGS: LazyLock<ammonia::Builder<'static>> = LazyLock::new(ammonia::Builder::empty);
 
-/// The document as HTML for the site and the editor's preview. Empty paragraphs and headings are left out.
+/// The document as HTML for the site and the editor's preview. Empty paragraphs and headings are left out, and so
+/// are plugin blocks, which only [`render_with`] can show.
 pub fn render(document: &Document) -> String {
+    render_with(document, &HashMap::new())
+}
+
+/// The document as HTML, with the HTML in `rendered` in place of the blocks at those positions: plugin blocks and
+/// classic blocks with shortcodes, which plugins render (`hooks::render_content`) and which must already be clean.
+pub fn render_with(document: &Document, rendered: &HashMap<usize, String>) -> String {
     let mut html = String::new();
 
-    for block in &document.blocks {
+    for (index, block) in document.blocks.iter().enumerate() {
         let start = html.len();
-        render_block(block, &mut html);
+        match rendered.get(&index) {
+            Some(output) => html.push_str(output.trim_end()),
+            None => render_block(block, &mut html),
+        }
         if html.len() > start {
             html.push('\n');
         }
@@ -69,6 +80,7 @@ fn render_block(block: &Block, html: &mut String) {
         }
         Block::Image(_) => {}
         Block::Classic(classic) => html.push_str(markdown::render(&classic.markdown).trim_end()),
+        Block::Plugin(_) => {}
     }
 }
 
@@ -105,7 +117,7 @@ pub fn to_plain_text(document: &Document) -> String {
             }
             Block::Code(code) => push_words(&mut text, &code.code),
             Block::Classic(classic) => push_words(&mut text, &markdown::to_plain_text(&classic.markdown)),
-            Block::Separator(_) | Block::Image(_) => {}
+            Block::Separator(_) | Block::Image(_) | Block::Plugin(_) => {}
         }
     }
 

@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 
 use anvilpress_plugin_api::{ActionInput, FilterInput};
-use laravel::head::{self, Head};
+use laravel::head::{self, Head, Link};
 use laravel::validation::invalid;
 use laravel::view::minijinja::{State, Value as TemplateValue};
 use serde_json::{Value, json};
@@ -30,6 +30,7 @@ use catalog::{ContentRender, Entry, Excerpting, HeadMeta, PostExcerpt, PublicPag
 use crate::models::Post;
 use crate::models::shorten;
 use crate::support::blocks::{self, Document};
+use crate::support::plugins::content;
 
 pub use anvilpress_plugin_api::{API_VERSION, Action, Filter, Rejection};
 
@@ -41,6 +42,9 @@ pub const DEFAULT_PRIORITY: i32 = 10;
 
 /// The template variable that carries a page's slot output to `hook(...)`...
 pub const SLOTS: &str = "__hook_slots";
+
+/// The place for the scripts of the plugins a page uses: `{{ hook("scripts") }}` before `</body>`...
+pub const SCRIPTS: &str = "scripts";
 
 pub type HandlerFuture = Pin<Box<dyn Future<Output = Result<Reply, String>> + Send>>;
 pub type Handler = Arc<dyn Fn(Value) -> HandlerFuture + Send + Sync>;
@@ -183,6 +187,14 @@ impl Hooks {
             .retain(|registration| &*registration.owner != owner);
     }
 
+    /// Who added the hook's handlers, in the order they run...
+    pub fn owners(&self, hook: &str) -> Vec<String> {
+        self.handlers(hook)
+            .into_iter()
+            .map(|registration| registration.owner.to_string())
+            .collect()
+    }
+
     pub fn has(&self, hook: &str) -> bool {
         self.registrations
             .read()
@@ -281,11 +293,13 @@ pub async fn dispatch<A: Action>(payload: &A::Payload) -> laravel::Result<()> {
 }
 
 /// HTML from handlers goes through `ammonia`, like a block's text: no scripts, styles, frames or handlers, links and
-/// images only to safe addresses. Classes and ids stay, so a plugin's markup can be styled and linked to.
+/// images only to safe addresses. Classes, ids and `data-` attributes stay, so a plugin's markup can be styled, linked
+/// to and found by its script.
 static HANDLER_HTML: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
     let mut builder = ammonia::Builder::default();
     builder
         .add_generic_attributes(["class", "id", "aria-label", "aria-hidden"])
+        .add_generic_attribute_prefixes(["data-"])
         .add_tag_attributes("img", ["loading"]);
     builder
 });
@@ -339,7 +353,11 @@ pub fn template_hook(state: &State, name: &str) -> TemplateValue {
 
 /// A document's HTML through `content.render`: the one way content reaches the site, the feed and the preview...
 pub async fn render_content(document: &Document, rendering: &Rendering) -> laravel::Result<String> {
-    apply_html::<ContentRender>(blocks::render(document), rendering).await
+    let parts = content::render_parts(document, rendering).await?;
+    let hooks = laravel::resolve::<Hooks>().await?;
+    content::used_by_owners(&hooks.owners(ContentRender::NAME));
+
+    apply_html::<ContentRender>(blocks::render_with(document, &parts), rendering).await
 }
 
 /// The slots around an entry's content, gathered only when a handler is there to fill them...
@@ -350,13 +368,15 @@ where
 {
     let hooks = laravel::resolve::<Hooks>().await?;
     let mut slots = Slots::default();
-    if !hooks.has(Before::NAME) && !hooks.has(After::NAME) {
-        return Ok(slots);
+    if hooks.has(Before::NAME) || hooks.has(After::NAME) {
+        let entry = entry().await?;
+        slots.insert(Before::NAME, apply_html::<Before>(String::new(), &entry).await?);
+        slots.insert(After::NAME, apply_html::<After>(String::new(), &entry).await?);
+        content::used_by_owners(&hooks.owners(Before::NAME));
+        content::used_by_owners(&hooks.owners(After::NAME));
     }
-
-    let entry = entry().await?;
-    slots.insert(Before::NAME, apply_html::<Before>(String::new(), &entry).await?);
-    slots.insert(After::NAME, apply_html::<After>(String::new(), &entry).await?);
+    // The scripts of the plugins that showed something on the page, for `hook("scripts")` at the end of the layout...
+    slots.insert(SCRIPTS, content::scripts().await?);
 
     Ok(slots)
 }
@@ -376,6 +396,12 @@ pub async fn excerpt(post: &Post) -> laravel::Result<String> {
 
 /// Adds the `head` filter's meta tags to a public page; the core's own tags stay as they are...
 pub async fn head(template: &str, id: Option<u64>) -> laravel::Result<()> {
+    let mut styles = Head::new();
+    for url in content::stylesheets().await? {
+        styles = styles.link(Link::new("stylesheet", url));
+    }
+    head::merge(styles);
+
     let hooks = laravel::resolve::<Hooks>().await?;
     if !hooks.has(HeadMeta::NAME) {
         return Ok(());

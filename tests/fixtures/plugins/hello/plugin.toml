@@ -22,3 +22,41 @@ priority = 20
 
 [[hook]]
 name = "post.saving"
+
+[[block]]
+name = "greeting"
+title = "Greeting"
+description = "Greets someone by name."
+icon = "heart"
+keywords = ["hello", "welcome"]
+
+[[block.field]]
+key = "name"
+label = "Name"
+type = "string"
+default = "you"
+max_length = 40
+
+[[block.field]]
+key = "times"
+label = "Times"
+type = "number"
+min = 1
+max = 3
+
+[[block]]
+name = "headings"
+title = "Heading count"
+
+[[shortcode]]
+name = "greet"
+
+[[shortcode]]
+name = "note"
+
+[[shortcode]]
+name = "boom"
+
+[assets]
+styles = ["hello.css"]
+scripts = ["hello.js"]

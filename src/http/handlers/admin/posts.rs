@@ -231,7 +231,7 @@ async fn drafted(
         title: title.to_owned(),
         slug,
         excerpt: excerpt.unwrap_or_default(),
-        content: catalog::document(&editor::content(content)?)?,
+        content: catalog::document(&editor::document(content).await?)?,
     };
     let saving = Saving {
         id,
@@ -346,6 +346,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
             categories => categories,
             tags => tags,
             urls => urls,
+            plugin_blocks => editor::plugin_blocks().await?,
             trash_days => actions::posts::TRASH_DAYS,
         },
     ))

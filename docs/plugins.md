@@ -74,6 +74,58 @@ Each `[[setting]]` is a field of the plugin's settings form, which admins open w
 
 The form is checked on the server against these declarations; a plugin always reads values of the types it declared. Up to 50 settings.
 
+## Blocks
+
+A plugin may add blocks to the editor. Each `[[block]]` is an entry of the block menu (`/` and `+`) with a form of its fields, which are declared like settings (`[[block.field]]`, without `secret`). The plugin renders the block on the server: the editor shows that rendering under the form, as the preview does, and no plugin code runs in the admin.
+
+```toml
+[[block]]
+name = "contents"                         # lowercase letters, digits and _
+title = "Table of contents"
+description = "Links to the post's headings."
+icon = "list"                             # one of the icons below; any other is a puzzle piece
+keywords = ["toc", "headings"]
+
+[[block.field]]
+key = "depth"
+label = "Down to heading level"
+type = "select"
+default = "3"
+options = [{ value = "2", label = "H2" }, { value = "3", label = "H3" }, { value = "4", label = "H4" }]
+```
+
+Icons: `blocks`, `book-open`, `calendar`, `chart-bar`, `clock`, `code`, `file-text`, `gallery-horizontal`, `globe`, `heart`, `info`, `link`, `list`, `list-ordered`, `map-pin`, `megaphone`, `message-square`, `music`, `puzzle`, `quote`, `rss`, `share-2`, `star`, `table`, `tag`, `user`, `video`.
+
+A plugin with blocks exports `render_block`. It gets `{"name", "attrs", "document", "context"}`: which of its blocks, the block's attributes (defaults filled in), the whole document (for a block that shows something of it, such as a table of contents) and where it's rendered (as `content.render`'s context), and answers `{"html": "…"}`, cleaned like hooks' HTML. The SDK's `render_block!(|block| …)` writes the export.
+
+When a post is saved, the attributes of blocks whose plugin is on are checked against their fields: unknown ones are dropped, missing ones take their defaults, wrong values refuse the save. A block whose plugin is off or gone is kept in the post as it is and shows nothing on the site until the plugin is back.
+
+## Shortcodes
+
+A plugin may also handle shortcodes in classic blocks, the blocks that keep Markdown from older or imported posts. Shortcodes aren't read in any other block.
+
+```toml
+[[shortcode]]
+name = "gallery"                          # lowercase letters, digits and - or _
+description = "A grid of images from the media library."
+```
+
+`[gallery ids="4,5" columns=3 square]` and `[note]Some **text**[/note]` are written as in WordPress: values in double or single quotes or none, a flag without a value is `""`, and the content runs to the first closing tag. A plugin with shortcodes exports `render_shortcode`, which gets `{"name", "attrs", "content", "document", "context"}` (`content` is the Markdown between the tags as written, or `null`; shortcodes inside it aren't rendered) and answers `{"html": "…"}`. The SDK's `render_shortcode!(|shortcode| …)` writes the export.
+
+A shortcode alone in its paragraph replaces the paragraph; one inside text stays inline. Shortcodes in code are text, `[name](url)` stays a link, and `[[name]]` writes `[name]`. A shortcode whose plugin is off, gone or failing stays text as it was written. Two plugins that are on can't handle the same shortcode: the second can't be turned on. A document renders at most 100 shortcodes.
+
+## Styles and scripts
+
+A plugin's files for the public site live in its `assets/` folder, served at `/plugins/{slug}/…` while the plugin is on. Name the ones pages need in the manifest:
+
+```toml
+[assets]
+styles = ["contents.css"]
+scripts = ["contents.js"]
+```
+
+A page links them only when the plugin showed something on it: one of its blocks or shortcodes, or a handler of `content.render` or of a place around the content. Stylesheets go in the `<head>`, scripts (with `defer`) where the theme puts `{{ hook("scripts") }}`, before `</body>`. The site's Content Security Policy allows scripts and styles from the site itself, so these work, and inline scripts and styles don't.
+
 ## Permissions
 
 A plugin may always read its own settings and write to the log. Everything else is off unless the manifest asks for it, and an admin confirms the list before turning the plugin on:
@@ -88,7 +140,7 @@ A plugin has no file system, no environment, no clock beyond what the host funct
 
 ## Functions a plugin exports
 
-For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)).
+For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)). A plugin with blocks also exports `render_block`, and one with shortcodes `render_shortcode` (see [Blocks](#blocks) and [Shortcodes](#shortcodes)).
 
 ## Host functions
 
@@ -172,6 +224,8 @@ action!(post_published, |post| {
     Ok(())
 });
 ```
+
+`render_block!(|block| …)` and `render_shortcode!(|shortcode| …)` export the renderers of the plugin's blocks and shortcodes: the handler gets the request (`block.name`, `block.attrs`, `block.document`…) and returns the HTML.
 
 `filter!(hook, handler)` and `action!(hook, handler)` take the hook's name with `_` for `.` — the same name as the export, so the two can't differ — and a closure or function. A filter's handler gets the value and its context with their types (`html: String`, `post: Entry`…) and returns the value; an action's handler gets the payload. Any error converts with `?` and fails the call; `reject(field, message)` refuses a `post.saving` or `page.saving`.
 

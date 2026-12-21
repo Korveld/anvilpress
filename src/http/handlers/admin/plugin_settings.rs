@@ -82,7 +82,7 @@ pub async fn update(
         laravel::abort!(404);
     }
 
-    match actions::plugins::save_settings(plugin, &form.settings).await? {
+    match actions::plugins::save_settings(&plugin, &form.settings).await? {
         Ok(()) => Ok(redirect!(edit, &slug).with("status", "Settings saved.")),
         Err(errors) => Err(errors.into()),
     }

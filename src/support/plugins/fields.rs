@@ -139,6 +139,27 @@ impl Field {
         }
     }
 
+    /// Checks a value from JSON (a plugin block's attribute, as the editor sends it): none or empty takes the
+    /// default, a required field must have one, and the rest must be of the field's kind...
+    pub fn accept(&self, value: Option<&Value>) -> Result<Option<Value>, String> {
+        let empty = match value {
+            None | Some(Value::Null) => true,
+            Some(Value::String(text)) => text.is_empty() && self.kind != FieldType::Boolean,
+            Some(_) => false,
+        };
+        if empty {
+            return match (&self.default, self.required) {
+                (Some(default), _) => Ok(Some(default.clone())),
+                (None, true) => Err(format!("{} is required.", self.label)),
+                (None, false) => Ok(None),
+            };
+        }
+
+        let value = value.cloned().unwrap_or_default();
+        self.check_value(&value)?;
+        Ok(Some(value))
+    }
+
     fn check_value(&self, value: &Value) -> Result<(), String> {
         match (self.kind, value) {
             (FieldType::String | FieldType::Text, Value::String(text)) => {

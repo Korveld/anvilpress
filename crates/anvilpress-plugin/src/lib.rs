@@ -26,8 +26,8 @@
 
 pub use anvilpress_plugin_api as api;
 pub use anvilpress_plugin_api::{
-    API_VERSION, Block, Destination, Document, Entry, Excerpting, Kind, MediaFile, MetaTag, PageDraft, PostDraft,
-    PublicPage, Rejection, Rendering, Saving, Status, hooks,
+    API_VERSION, Block, BlockRequest, Destination, Document, Entry, Excerpting, Kind, MediaFile, MetaTag, PageDraft,
+    PluginBlock, PostDraft, PublicPage, Rejection, Rendering, Saving, ShortcodeRequest, Status, hooks,
 };
 
 pub mod content;
@@ -78,9 +78,33 @@ macro_rules! action {
     };
 }
 
+/// Exports the renderer of the plugin's blocks: `render_block!(|block| …)`. The handler gets a
+/// [`api::BlockRequest`] (`block.name` says which of the manifest's blocks) and returns its HTML.
+#[macro_export]
+macro_rules! render_block {
+    ($handler:expr $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn render_block() -> i32 {
+            $crate::__private::render::<$crate::api::BlockRequest>($handler)
+        }
+    };
+}
+
+/// Exports the renderer of the plugin's shortcodes: `render_shortcode!(|shortcode| …)`. The handler gets a
+/// [`api::ShortcodeRequest`] and returns its HTML.
+#[macro_export]
+macro_rules! render_shortcode {
+    ($handler:expr $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn render_shortcode() -> i32 {
+            $crate::__private::render::<$crate::api::ShortcodeRequest>($handler)
+        }
+    };
+}
+
 pub mod prelude {
     pub use crate::{
         Document, Entry, Error, Kind, MediaFile, MetaTag, Result, Status, action, content, filter, http, log, reject,
-        settings, storage,
+        render_block, render_shortcode, settings, storage,
     };
 }

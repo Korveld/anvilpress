@@ -32,6 +32,7 @@ pub enum Block {
     Separator(Separator),
     Image(Image),
     Classic(Classic),
+    Plugin(PluginBlock),
 }
 
 /// Text inside a block is a little HTML: `strong`, `em`, `code`, `a href` and `br`; anything else is removed when
@@ -97,6 +98,15 @@ pub struct Image {
     pub height: Option<u32>,
 }
 
+/// A block a plugin renders: which plugin, which of its blocks, and the attributes its form set...
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PluginBlock {
+    pub plugin: String,
+    pub name: String,
+    #[serde(default)]
+    pub attrs: serde_json::Map<String, serde_json::Value>,
+}
+
 /// Markdown that has no block of its own (tables, raw HTML), from posts written before blocks...
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Classic {
@@ -144,7 +154,7 @@ impl Document {
                     text.push(' ');
                 }
                 Block::Classic(classic) => strip(&classic.markdown, &mut text),
-                Block::Separator(_) | Block::Image(_) => {}
+                Block::Separator(_) | Block::Image(_) | Block::Plugin(_) => {}
             }
         }
 

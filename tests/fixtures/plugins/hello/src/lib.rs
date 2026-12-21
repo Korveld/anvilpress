@@ -42,3 +42,40 @@ filter!(post_saving, |mut draft, saving| {
 
     Ok(draft)
 });
+
+// Blocks: a greeting (its name goes in unescaped, so the host's cleaning is what keeps the page safe), and a count of
+// the document's headings, which needs the whole document...
+render_block!(|block| match block.name.as_str() {
+    "greeting" => {
+        let name = block.attrs["name"].as_str().unwrap_or_default();
+        let times = block.attrs.get("times").and_then(|times| times.as_u64()).unwrap_or(1) as usize;
+        Ok(format!(
+            r#"<div class="greeting" onclick="steal()">{}<script>alert(1)</script></div>"#,
+            format!("Hello, {name}! ").repeat(times).trim_end()
+        ))
+    }
+    "headings" => {
+        let count = block
+            .document
+            .blocks
+            .iter()
+            .filter(|block| matches!(block, anvilpress_plugin::Block::Heading(_)))
+            .count();
+        Ok(format!(r#"<p class="headings">{count} headings</p>"#))
+    }
+    other => Err(Error::msg(format!("Hello has no block {other}"))),
+});
+
+// Shortcodes: `[greet name=…]`, `[note]…[/note]` with its content, and `[boom]`, which always fails...
+render_shortcode!(|shortcode| match shortcode.name.as_str() {
+    "greet" => Ok(format!(
+        r#"<span class="greet">Hi, {}</span>"#,
+        shortcode.attrs.get("name").map_or("there", String::as_str)
+    )),
+    "note" => Ok(format!(
+        r#"<aside class="note" data-kind="{}">{}</aside>"#,
+        shortcode.attrs.get("kind").map_or("", String::as_str),
+        shortcode.content.unwrap_or_default()
+    )),
+    _ => Err(Error::msg("boom")),
+});

@@ -27,6 +27,9 @@ struct PluginCard {
     /// Permissions it asks for that an admin hasn't confirmed...
     new_permissions: Vec<String>,
     hooks: Vec<String>,
+    /// The titles of the blocks it adds to the editor...
+    blocks: Vec<String>,
+    shortcodes: Vec<String>,
     has_settings: bool,
     last_error: Option<String>,
     failed_at: Option<Timestamp>,
@@ -72,6 +75,12 @@ pub async fn index(Authenticated(user): Authenticated<User>, installed: Inject<P
                     .map(|permission| (permission.clone(), describe(permission)))
                     .collect(),
                 hooks: manifest.hooks.iter().map(|hook| hook.name.clone()).collect(),
+                blocks: manifest.blocks.iter().map(|block| block.title.clone()).collect(),
+                shortcodes: manifest
+                    .shortcodes
+                    .iter()
+                    .map(|shortcode| shortcode.name.clone())
+                    .collect(),
                 has_settings: !manifest.settings.is_empty(),
                 last_error: plugin
                     .last_error()

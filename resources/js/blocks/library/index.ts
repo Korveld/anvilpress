@@ -3,3 +3,4 @@ import '@/blocks/library/text';
 import '@/blocks/library/list';
 import '@/blocks/library/code';
 import '@/blocks/library/media';
+import '@/blocks/library/plugin';

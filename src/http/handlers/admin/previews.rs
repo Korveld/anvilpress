@@ -21,7 +21,7 @@ pub struct Preview {
 
 /// Renders the editor's blocks exactly as the public site will...
 pub async fn store(Valid(form): Valid<PreviewRequest>) -> laravel::Result<Json<Preview>> {
-    let document = editor::content(form.content)?;
+    let document = editor::document(form.content).await?;
     let rendering = Rendering {
         destination: Destination::Preview,
         kind: None,

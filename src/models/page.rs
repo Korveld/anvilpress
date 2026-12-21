@@ -48,6 +48,7 @@ pub const RESERVED_SLUGS: &[&str] = &[
     "logout",
     "media",
     "media-sizes",
+    "plugins",
     "register",
     "search",
     "storage",

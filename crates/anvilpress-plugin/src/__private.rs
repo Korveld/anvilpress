@@ -42,6 +42,16 @@ pub fn action<H: Action>(handler: impl FnOnce(H::Payload) -> Result<()>) -> i32 
     })())
 }
 
+pub fn render<R: serde::de::DeserializeOwned>(handler: impl FnOnce(R) -> Result<String>) -> i32 {
+    finish((|| {
+        let input: Vec<u8> = extism_pdk::input()?;
+        let request = serde_json::from_slice::<R>(&input)?;
+        let html = handler(request)?;
+
+        Ok(serde_json::to_vec(&anvilpress_plugin_api::Rendered { html })?)
+    })())
+}
+
 /// Hands the answer, or the error, to AnvilPress...
 fn finish(outcome: Result<Vec<u8>>) -> i32 {
     let failure = match outcome {

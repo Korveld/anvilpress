@@ -1,5 +1,5 @@
 //! The plugins page, with the fixture plugins in `tests/fixtures/installed-plugins/` (`PLUGINS_PATHS` in
-//! `src/testing.rs`): `greeter`, a WebAssembly text module whose `content.render` replaces a post's content, and
+//! `src/testing.rs`): `greeter`, a WebAssembly text module with one block, which renders a fixed paragraph, and
 //! `outdated`, written for another version of the plugin API.
 
 use app::models::{Activity, Plugin, Post, User};
@@ -12,13 +12,17 @@ use laravel::testing::prelude::*;
 const GREETING: &str = r#"<p class="greeter">Greetings from a plugin</p>"#;
 const PERMISSIONS: [&str; 3] = ["content:read", "storage", "http:api.example.com"];
 
+/// A post with greeter's block after its own text...
 async fn post() -> laravel::Result<Post> {
+    let content = blocks::Document::parse(json!({ "version": 1, "blocks": [
+        { "type": "paragraph", "data": { "text": "The post's own text." } },
+        { "type": "plugin", "data": { "plugin": "greeter", "name": "greeting", "attrs": {} } },
+    ] }))
+    .expect("a valid document");
+
     Post::factory()
         .published()
-        .state(|post, _| {
-            post.slug("hello")
-                .content(blocks::from_markdown("The post's own text."))
-        })
+        .state(move |post, _| post.slug("hello").content(content.clone()))
         .create()
         .await
 }
@@ -45,11 +49,12 @@ async fn admins_see_installed_and_broken_plugins(app: Application) -> laravel::R
         .assert_view_is("admin.plugins.index")
         .assert_see("Greeter")
         .assert_see("1.2.0")
-        .assert_see("Greets readers instead of the post.")
+        .assert_see("Greets readers with a block.")
         .assert_see("Read published posts and pages")
         .assert_see("Keep data of its own")
         .assert_see("Send requests to api.example.com")
-        .assert_see("content.render")
+        .assert_see("Blocks")
+        .assert_see("Greeting")
         .assert_see("Off")
         .assert_see("Turn on Greeter?")
         .assert_see_html(r#"<input type="hidden" name="permissions[]" value="http:api.example.com">"#)
@@ -102,7 +107,7 @@ async fn a_plugin_is_turned_on_with_its_permissions_confirmed_and_off_again(app:
     app.get("/blog/hello")
         .await
         .assert_see_html(GREETING)
-        .assert_dont_see_html("<p>The post's own text.</p>");
+        .assert_see_html("<p>The post's own text.</p>");
     app.get("/admin/plugins")
         .acting_as(&admin)
         .await

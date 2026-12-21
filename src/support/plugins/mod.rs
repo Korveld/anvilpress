@@ -16,11 +16,14 @@ use laravel::model::update;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+pub mod content;
 pub mod fields;
 mod host;
 pub mod manifest;
 pub mod runtime;
+pub mod shortcodes;
 
+use anvilpress_plugin_api::{RENDER_BLOCK, RENDER_SHORTCODE};
 use manifest::{MAX_MANIFEST_BYTES, Manifest, ManifestError, Subscription};
 use runtime::{Identity, Limits, Runtime};
 
@@ -110,13 +113,20 @@ impl InstalledPlugin {
             settings: RwLock::new(Map::new()),
         });
         let runtime = Runtime::compile(wasm, &identity, limits).map_err(PluginError::Module)?;
-        for subscription in &manifest.hooks {
-            let export = subscription.export();
+        let mut needed: Vec<(String, String)> = manifest
+            .hooks
+            .iter()
+            .map(|subscription| (subscription.name.clone(), subscription.export()))
+            .collect();
+        if !manifest.blocks.is_empty() {
+            needed.push(("blocks".to_owned(), RENDER_BLOCK.to_owned()));
+        }
+        if !manifest.shortcodes.is_empty() {
+            needed.push(("shortcodes".to_owned(), RENDER_SHORTCODE.to_owned()));
+        }
+        for (hook, export) in needed {
             if !runtime.exports(&export) {
-                return Err(PluginError::MissingExport {
-                    hook: subscription.name.clone(),
-                    export,
-                });
+                return Err(PluginError::MissingExport { hook, export });
             }
         }
 
@@ -131,6 +141,35 @@ impl InstalledPlugin {
             max_failures: limits.max_failures,
             last_error: RwLock::new(None),
         })
+    }
+
+    /// A file in the plugin's `assets/`, or nothing for a path that would leave it...
+    pub fn asset(&self, path: &str) -> Option<PathBuf> {
+        let parts: Vec<&str> = path.split('/').collect();
+        let valid = parts
+            .iter()
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.contains(['\\', ':']));
+
+        valid.then(|| {
+            parts
+                .iter()
+                .fold(self.directory.join("assets"), |path, part| path.join(part))
+        })
+    }
+
+    /// The address of a file in the plugin's `assets/`, with the time it last changed, as themes' files have...
+    pub fn asset_url(&self, path: &str) -> String {
+        let url = laravel::url::to(&format!("/plugins/{}/{}", self.slug, path.trim_start_matches('/')));
+        let changed = self
+            .asset(path.trim_start_matches('/'))
+            .and_then(|file| file.metadata().ok())
+            .and_then(|metadata| metadata.modified().ok())
+            .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok());
+
+        match changed {
+            Some(changed) => format!("{url}?v={}", changed.as_secs()),
+            None => url,
+        }
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -307,10 +346,11 @@ impl InstalledPlugin {
     }
 }
 
-/// Every plugin found when the application started, and the folders that aren't usable plugins...
+/// Every plugin found when the application started, and the folders that aren't usable plugins. A plugin may be
+/// added while the application runs (`add`), as the tests do; none is ever removed.
 #[derive(Default)]
 pub struct Plugins {
-    installed: Vec<Arc<InstalledPlugin>>,
+    installed: RwLock<Vec<Arc<InstalledPlugin>>>,
     broken: Vec<BrokenPlugin>,
 }
 
@@ -336,17 +376,12 @@ impl Plugins {
             folders.sort();
 
             for folder in folders {
-                let loaded =
-                    InstalledPlugin::load(&folder, limits).and_then(|plugin| match plugins.get(&plugin.slug) {
-                        Some(_) => Err(PluginError::DuplicateSlug(plugin.slug)),
-                        None => Ok(plugin),
-                    });
-                match loaded {
-                    Ok(plugin) => plugins.installed.push(Arc::new(plugin)),
-                    Err(error) => plugins.broken.push(BrokenPlugin {
+                let added = InstalledPlugin::load(&folder, limits).and_then(|plugin| plugins.add(plugin).map(drop));
+                if let Err(error) = added {
+                    plugins.broken.push(BrokenPlugin {
                         folder: folder.display().to_string(),
                         error: error.to_string(),
-                    }),
+                    });
                 }
             }
         }
@@ -354,16 +389,57 @@ impl Plugins {
         plugins
     }
 
-    pub fn installed(&self) -> &[Arc<InstalledPlugin>] {
-        &self.installed
+    /// Adds a loaded plugin, turned off; a slug that's taken is refused...
+    pub fn add(&self, plugin: InstalledPlugin) -> Result<Arc<InstalledPlugin>, PluginError> {
+        let mut installed = self.installed.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if installed.iter().any(|other| other.slug == plugin.slug) {
+            return Err(PluginError::DuplicateSlug(plugin.slug));
+        }
+        let plugin = Arc::new(plugin);
+        installed.push(Arc::clone(&plugin));
+
+        Ok(plugin)
+    }
+
+    pub fn installed(&self) -> Vec<Arc<InstalledPlugin>> {
+        self.installed
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub fn broken(&self) -> &[BrokenPlugin] {
         &self.broken
     }
 
-    pub fn get(&self, slug: &str) -> Option<&Arc<InstalledPlugin>> {
-        self.installed.iter().find(|plugin| plugin.slug == slug)
+    /// One of `plugin`'s shortcodes that another plugin that's on handles, with that plugin...
+    pub fn shortcode_taken(&self, plugin: &InstalledPlugin) -> Option<(String, Arc<InstalledPlugin>)> {
+        self.installed()
+            .into_iter()
+            .filter(|other| other.slug != plugin.slug && other.is_enabled())
+            .find_map(|other| {
+                plugin
+                    .manifest
+                    .shortcodes
+                    .iter()
+                    .find(|shortcode| {
+                        other
+                            .manifest
+                            .shortcodes
+                            .iter()
+                            .any(|taken| taken.name == shortcode.name)
+                    })
+                    .map(|shortcode| (shortcode.name.clone(), Arc::clone(&other)))
+            })
+    }
+
+    pub fn get(&self, slug: &str) -> Option<Arc<InstalledPlugin>> {
+        self.installed
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .find(|plugin| plugin.slug == slug)
+            .cloned()
     }
 }
 
@@ -389,7 +465,9 @@ pub async fn restore(plugins: &Plugins) -> laravel::Result<()> {
         let Some(plugin) = plugins.get(&row.slug) else {
             continue;
         };
-        if plugin.permissions_confirmed(&row) {
+        if let Some((shortcode, owner)) = plugins.shortcode_taken(&plugin) {
+            tracing::warn!(plugin = %row.slug, %shortcode, owner = %owner.slug, "a plugin's shortcode is taken; it stays off");
+        } else if plugin.permissions_confirmed(&row) {
             plugin.enable(plugin.settings_from(&row)).await?;
         } else {
             tracing::warn!(plugin = %row.slug, "a plugin asks for new permissions; it stays off until an admin confirms them");

@@ -32,7 +32,85 @@ pub struct Manifest {
     /// What an admin sets for the plugin, read with `setting_get`...
     #[serde(default, rename = "setting")]
     pub settings: Vec<Field>,
+    /// Blocks authors insert in the editor, rendered by the plugin's `render_block`...
+    #[serde(default, rename = "block")]
+    pub blocks: Vec<BlockType>,
+    /// Shortcodes (`[name …]`) in classic blocks, rendered by the plugin's `render_shortcode`...
+    #[serde(default, rename = "shortcode")]
+    pub shortcodes: Vec<Shortcode>,
+    /// Files from the plugin's `assets/` that pages showing its output link...
+    #[serde(default)]
+    pub assets: Assets,
 }
+
+/// A block a plugin offers the editor; its attributes are fields, as settings are...
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BlockType {
+    /// Lowercase letters, digits and `_`...
+    pub name: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    /// A name from the editor's icons (`docs/plugins.md` lists them)...
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// More words the block menu finds the block by...
+    #[serde(default)]
+    pub keywords: Vec<String>,
+    #[serde(default, rename = "field")]
+    pub fields: Vec<Field>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Shortcode {
+    /// Lowercase letters, digits, `_` and `-`, as `[name]` writes it...
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// Stylesheets and scripts in the plugin's `assets/`, as paths inside it...
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Assets {
+    #[serde(default)]
+    pub styles: Vec<String>,
+    #[serde(default)]
+    pub scripts: Vec<String>,
+}
+
+/// The icons a plugin's block may use in the editor (Lucide names); any other shows as a puzzle piece...
+pub const BLOCK_ICONS: &[&str] = &[
+    "blocks",
+    "book-open",
+    "calendar",
+    "chart-bar",
+    "clock",
+    "code",
+    "file-text",
+    "gallery-horizontal",
+    "globe",
+    "heart",
+    "info",
+    "link",
+    "list",
+    "list-ordered",
+    "map-pin",
+    "megaphone",
+    "message-square",
+    "music",
+    "puzzle",
+    "quote",
+    "rss",
+    "share-2",
+    "star",
+    "table",
+    "tag",
+    "user",
+    "video",
+];
 
 /// What a plugin may reach beyond its own settings and log. Nothing unless asked for, and an admin confirms the list
 /// before the plugin is turned on.
@@ -123,6 +201,12 @@ pub enum ManifestError {
     InvalidHost(String),
     #[error("its settings: {0}")]
     InvalidSettings(String),
+    #[error("its blocks: {0}")]
+    InvalidBlocks(String),
+    #[error("its shortcodes: {0}")]
+    InvalidShortcodes(String),
+    #[error("its assets: {0:?} isn't a file in assets/ (use a path such as styles/site.css)")]
+    InvalidAsset(String),
 }
 
 impl Manifest {
@@ -162,8 +246,96 @@ impl Manifest {
             }
         }
 
-        fields::check_all(&self.settings).map_err(ManifestError::InvalidSettings)
+        fields::check_all(&self.settings).map_err(ManifestError::InvalidSettings)?;
+        self.check_blocks().map_err(ManifestError::InvalidBlocks)?;
+        self.check_shortcodes().map_err(ManifestError::InvalidShortcodes)?;
+
+        for asset in self.assets.styles.iter().chain(&self.assets.scripts) {
+            if !is_asset_path(asset) {
+                return Err(ManifestError::InvalidAsset(asset.clone()));
+            }
+        }
+
+        Ok(())
     }
+
+    fn check_blocks(&self) -> Result<(), String> {
+        if self.blocks.len() > 50 {
+            return Err("at most 50 blocks".to_owned());
+        }
+        for (index, block) in self.blocks.iter().enumerate() {
+            if !is_identifier(&block.name, '_') {
+                return Err(format!(
+                    "{:?} isn't a block name: use lowercase letters, digits and _",
+                    block.name
+                ));
+            }
+            if self.blocks[..index].iter().any(|other| other.name == block.name) {
+                return Err(format!("the block {} is declared twice", block.name));
+            }
+            if block.title.trim().is_empty() {
+                return Err(format!("the block {} has no title", block.name));
+            }
+            if block.keywords.len() > 20 {
+                return Err(format!("the block {} has more than 20 keywords", block.name));
+            }
+            fields::check_all(&block.fields).map_err(|error| format!("the block {}: {error}", block.name))?;
+            if block.fields.iter().any(|field| field.secret) {
+                return Err(format!(
+                    "the block {} has a secret field, which only settings may have",
+                    block.name
+                ));
+            }
+        }
+
+        Ok(())
+    }
+
+    fn check_shortcodes(&self) -> Result<(), String> {
+        if self.shortcodes.len() > 50 {
+            return Err("at most 50 shortcodes".to_owned());
+        }
+        for (index, shortcode) in self.shortcodes.iter().enumerate() {
+            if !is_identifier(&shortcode.name, '-') && !is_identifier(&shortcode.name, '_') {
+                return Err(format!(
+                    "{:?} isn't a shortcode name: use lowercase letters, digits, - and _",
+                    shortcode.name
+                ));
+            }
+            if self.shortcodes[..index]
+                .iter()
+                .any(|other| other.name == shortcode.name)
+            {
+                return Err(format!("the shortcode {} is declared twice", shortcode.name));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// Lowercase letters and digits with `separator`, starting with a letter, up to 64 characters...
+fn is_identifier(name: &str, separator: char) -> bool {
+    name.len() <= 64
+        && name.starts_with(|first: char| first.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == separator)
+}
+
+/// A relative path inside `assets/` to a `.css` or `.js` file, with no way out of it...
+fn is_asset_path(path: &str) -> bool {
+    path.len() <= 200
+        && (path.ends_with(".css") || path.ends_with(".js"))
+        && !path.starts_with('/')
+        && path.split('/').all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && segment
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
+        })
 }
 
 /// A lowercase host name of two labels or more, optionally `*.` before it; no ports, paths, addresses or wildcards

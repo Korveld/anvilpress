@@ -23,15 +23,9 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     let plugin = installed.get(&slug).or_abort(404)?;
 
-    match actions::plugins::enable(plugin, &form.permissions).await? {
-        Some(_) => Ok(redirect!(plugins::index).with("status", format!("{} is on.", plugin.manifest.name))),
-        None => Ok(redirect!(plugins::index).with(
-            "error",
-            format!(
-                "{} asks for other permissions now. Look at them again.",
-                plugin.manifest.name
-            ),
-        )),
+    match actions::plugins::enable(&plugin, &form.permissions, &installed).await? {
+        Ok(_) => Ok(redirect!(plugins::index).with("status", format!("{} is on.", plugin.manifest.name))),
+        Err(refusal) => Ok(redirect!(plugins::index).with("error", refusal)),
     }
 }
 
@@ -46,7 +40,7 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     let plugin = installed.get(&slug).or_abort(404)?;
 
-    actions::plugins::disable(plugin).await?;
+    actions::plugins::disable(&plugin).await?;
 
     Ok(redirect!(plugins::index).with("status", format!("{} is off.", plugin.manifest.name)))
 }

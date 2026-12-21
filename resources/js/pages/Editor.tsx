@@ -7,6 +7,8 @@ import { BlockEditor } from '@/blocks/BlockEditor';
 import { documentText } from '@/blocks/document';
 import { MediaContext } from '@/blocks/media';
 import type { ChosenImage } from '@/blocks/media';
+import { PluginBlocksContext, registerPluginBlocks } from '@/blocks/plugins';
+import type { PluginBlocks } from '@/blocks/plugins';
 import type { Document as BlockDocument } from '@/blocks/types';
 import { VERSION } from '@/blocks/types';
 import { Logo } from '@/components/Logo';
@@ -71,6 +73,7 @@ interface Props {
     tags?: Term[];
     parents?: ParentOption[];
     urls: Urls;
+    plugin_blocks: PluginBlocks;
     trash_days: number;
     status?: string | null;
     error?: string | null;
@@ -102,10 +105,13 @@ function EntryEditor({
     tags = [],
     parents = [],
     urls,
+    plugin_blocks,
     trash_days,
     status,
     error,
 }: Props) {
+    registerPluginBlocks(plugin_blocks);
+    const pluginBlocks = useMemo(() => ({ ...plugin_blocks, previewUrl: urls.preview }), [plugin_blocks, urls.preview]);
     const form = useForm<FormData>({
         title: post?.title ?? '',
         slug: post?.slug ?? '',
@@ -178,70 +184,72 @@ function EntryEditor({
 
     return (
         <MediaContext.Provider value={media}>
-            <Head title={post ? `Edit: ${post.title}` : `New ${noun.one}`} />
+            <PluginBlocksContext.Provider value={pluginBlocks}>
+                <Head title={post ? `Edit: ${post.title}` : `New ${noun.one}`} />
 
-            <form onSubmit={save} className="flex h-screen flex-col">
-                <TopBar
-                    kind={kind}
-                    post={post}
-                    form={form}
-                    mode={mode}
-                    setMode={setMode}
-                    urls={urls}
-                    trashed={trashed}
+                <form onSubmit={save} className="flex h-screen flex-col">
+                    <TopBar
+                        kind={kind}
+                        post={post}
+                        form={form}
+                        mode={mode}
+                        setMode={setMode}
+                        urls={urls}
+                        trashed={trashed}
+                    />
+                    <Flash status={status} error={error} />
+
+                    <div className="flex min-h-0 flex-1">
+                        <main className="min-w-0 flex-1 overflow-y-auto bg-canvas px-4 py-8 sm:px-8">
+                            {trashed && post && <TrashedBanner kind={kind} post={post} urls={urls} days={trash_days} />}
+                            <fieldset disabled={trashed} className={trashed ? 'opacity-60' : ''}>
+                                <Document
+                                    kind={kind}
+                                    post={post}
+                                    author={author}
+                                    form={form}
+                                    mode={mode}
+                                    previewUrl={urls.preview}
+                                    latestContent={latestContent}
+                                    conversionUrl={urls.block_conversions}
+                                />
+                            </fieldset>
+                        </main>
+
+                        <aside className="hidden w-80 shrink-0 overflow-y-auto border-l border-line bg-surface lg:block">
+                            <fieldset disabled={trashed} className="contents">
+                                <DocumentPanel
+                                    kind={kind}
+                                    post={post}
+                                    form={form}
+                                    categories={categories}
+                                    tags={tags}
+                                    parents={parents}
+                                    urls={urls}
+                                    trashed={trashed}
+                                    featured={featured}
+                                    onChooseFeatured={() => setPicker('featured')}
+                                    onRemoveFeatured={() => chooseFeatured(null)}
+                                />
+                            </fieldset>
+                        </aside>
+                    </div>
+                </form>
+
+                <MediaPicker
+                    url={urls.media_library}
+                    open={picker !== null}
+                    title={pickerTitles[picker ?? 'block'].title}
+                    confirmLabel={pickerTitles[picker ?? 'block'].confirm}
+                    imagesOnly={picker !== 'file'}
+                    askAlt={picker === 'block'}
+                    onChoose={(file, alt) => {
+                        if (picker === 'featured') chooseFeatured(file);
+                        else closePicker({ file, alt });
+                    }}
+                    onClose={() => closePicker()}
                 />
-                <Flash status={status} error={error} />
-
-                <div className="flex min-h-0 flex-1">
-                    <main className="min-w-0 flex-1 overflow-y-auto bg-canvas px-4 py-8 sm:px-8">
-                        {trashed && post && <TrashedBanner kind={kind} post={post} urls={urls} days={trash_days} />}
-                        <fieldset disabled={trashed} className={trashed ? 'opacity-60' : ''}>
-                            <Document
-                                kind={kind}
-                                post={post}
-                                author={author}
-                                form={form}
-                                mode={mode}
-                                previewUrl={urls.preview}
-                                latestContent={latestContent}
-                                conversionUrl={urls.block_conversions}
-                            />
-                        </fieldset>
-                    </main>
-
-                    <aside className="hidden w-80 shrink-0 overflow-y-auto border-l border-line bg-surface lg:block">
-                        <fieldset disabled={trashed} className="contents">
-                            <DocumentPanel
-                                kind={kind}
-                                post={post}
-                                form={form}
-                                categories={categories}
-                                tags={tags}
-                                parents={parents}
-                                urls={urls}
-                                trashed={trashed}
-                                featured={featured}
-                                onChooseFeatured={() => setPicker('featured')}
-                                onRemoveFeatured={() => chooseFeatured(null)}
-                            />
-                        </fieldset>
-                    </aside>
-                </div>
-            </form>
-
-            <MediaPicker
-                url={urls.media_library}
-                open={picker !== null}
-                title={pickerTitles[picker ?? 'block'].title}
-                confirmLabel={pickerTitles[picker ?? 'block'].confirm}
-                imagesOnly={picker !== 'file'}
-                askAlt={picker === 'block'}
-                onChoose={(file, alt) => {
-                    if (picker === 'featured') chooseFeatured(file);
-                    else closePicker({ file, alt });
-                }}
-                onClose={() => closePicker()}
-            />
+            </PluginBlocksContext.Provider>
         </MediaContext.Provider>
     );
 }

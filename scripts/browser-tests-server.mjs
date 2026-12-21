@@ -9,6 +9,8 @@ const env = {
         process.env.BROWSER_TESTS_DATABASE_URL ?? 'postgres://anvilpress:anvilpress@127.0.0.1:5432/anvilpress_browser',
     SERVER_PORT: port,
     APP_URL: `http://127.0.0.1:${port}`,
+    // The plugins the scenarios turn on (`tests/fixtures/installed-plugins`), as the Rust tests have them...
+    PLUGINS_PATHS: 'plugins,tests/fixtures/installed-plugins',
 };
 
 // `--force` creates the database when it is missing and skips the production prompt.

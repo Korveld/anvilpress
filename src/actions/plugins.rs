@@ -9,11 +9,15 @@ use serde_json::{Map, Value, json};
 use crate::models::Plugin;
 use crate::support::activity;
 use crate::support::page_cache;
-use crate::support::plugins::InstalledPlugin;
+use crate::support::plugins::{InstalledPlugin, Plugins};
 
-/// Turns a plugin on once an admin confirmed exactly the permissions it asks for now; `None` when the list they saw
-/// is no longer the plugin's (it was updated in between), so they look again...
-pub async fn enable(plugin: &Arc<InstalledPlugin>, confirmed: &[String]) -> laravel::Result<Option<Plugin>> {
+/// Turns a plugin on once an admin confirmed exactly the permissions it asks for now; otherwise says why not: the list
+/// they saw is no longer the plugin's (it was updated in between), or a plugin that's on has one of its shortcodes...
+pub async fn enable(
+    plugin: &Arc<InstalledPlugin>,
+    confirmed: &[String],
+    installed: &Plugins,
+) -> laravel::Result<Result<Plugin, String>> {
     let asked = plugin.manifest.permissions.list();
     let mut expected = asked.clone();
     let mut confirmed = confirmed.to_vec();
@@ -21,7 +25,16 @@ pub async fn enable(plugin: &Arc<InstalledPlugin>, confirmed: &[String]) -> lara
     confirmed.sort();
     confirmed.dedup();
     if expected != confirmed {
-        return Ok(None);
+        return Ok(Err(format!(
+            "{} asks for other permissions now. Look at them again.",
+            plugin.manifest.name
+        )));
+    }
+    if let Some((shortcode, owner)) = installed.shortcode_taken(plugin) {
+        return Ok(Err(format!(
+            "{} can't be turned on while {} handles the shortcode [{shortcode}].",
+            plugin.manifest.name, owner.manifest.name
+        )));
     }
 
     let mut row = Plugin::for_slug(&plugin.slug).await?;
@@ -41,7 +54,7 @@ pub async fn enable(plugin: &Arc<InstalledPlugin>, confirmed: &[String]) -> lara
     )
     .await?;
 
-    Ok(Some(row))
+    Ok(Ok(row))
 }
 
 pub async fn disable(plugin: &Arc<InstalledPlugin>) -> laravel::Result<()> {

@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 mod document;
 
 pub use document::{
-    Block, Classic, Code, DOCUMENT_VERSION, Document, Heading, Image, List, ListItem, Paragraph, Quote, Separator,
+    Block, Classic, Code, DOCUMENT_VERSION, Document, Heading, Image, List, ListItem, Paragraph, PluginBlock, Quote,
+    Separator,
 };
 
 /// The version of the plugin API: the hooks, their data and the host functions. A plugin's manifest names the one it
@@ -180,6 +181,41 @@ pub struct MetaTag {
 pub struct PublicPage {
     pub template: String,
     pub id: Option<u64>,
+}
+
+/// The function a plugin exports to render its blocks...
+pub const RENDER_BLOCK: &str = "render_block";
+
+/// The function a plugin exports to render its shortcodes...
+pub const RENDER_SHORTCODE: &str = "render_shortcode";
+
+/// What `render_block` gets: one of the plugin's blocks in a document being rendered. `attrs` are the block's
+/// attributes as its fields declare them, defaults filled in.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BlockRequest {
+    pub name: String,
+    pub attrs: serde_json::Map<String, serde_json::Value>,
+    /// The whole document the block is in, for blocks that show something of it (a table of contents)...
+    pub document: Document,
+    pub context: Rendering,
+}
+
+/// What `render_shortcode` gets: `[name key="value" flag]content[/name]` in a classic block. Attributes are text, as
+/// written; a flag without a value is `""`. `content` is the Markdown between the tags, as written (shortcodes in it
+/// aren't rendered), or none for a shortcode without a closing tag.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ShortcodeRequest {
+    pub name: String,
+    pub attrs: BTreeMap<String, String>,
+    pub content: Option<String>,
+    pub document: Document,
+    pub context: Rendering,
+}
+
+/// What `render_block` and `render_shortcode` answer: HTML, which AnvilPress cleans as it cleans hooks' HTML...
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Rendered {
+    pub html: String,
 }
 
 /// Every hook, one module each: `hooks::content_render::Hook` is the `content.render` filter, also named
