@@ -15,6 +15,10 @@ use crate::http::handlers::admin::{
 };
 use crate::models::{Page, PagePolicy, SiteSettings, Status, User};
 use crate::support::blocks::Document;
+use crate::support::hooks::{
+    self,
+    catalog::{PageDraft, PageSaving, Saving},
+};
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -107,15 +111,15 @@ pub async fn store(
     Valid(form): Valid<StorePage>,
 ) -> laravel::Result<Redirect> {
     let parent_id = parent_for(form.parent_id, None).await?;
-    let slug = slug_for(form.slug.as_deref(), &form.title, parent_id, None).await?;
-    let content = editor::content(form.content)?;
+    let draft = drafted(&form.title, form.slug, form.content, None, user.id, parent_id).await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, parent_id, None).await?;
 
     let page = create!(Page {
         author: &user,
         parent_id: parent_id,
-        title: &form.title,
+        title: &draft.title,
         slug: &slug,
-        content: &content,
+        content: &draft.content,
     })
     .await?;
 
@@ -134,18 +138,49 @@ pub async fn update(mut page: Page, Valid(form): Valid<UpdatePage>) -> laravel::
     }
 
     let parent_id = parent_for(form.parent_id, Some(page.id)).await?;
-    let slug = slug_for(form.slug.as_deref(), &form.title, parent_id, Some(page.id)).await?;
-    let content = editor::content(form.content)?;
+    let draft = drafted(
+        &form.title,
+        form.slug,
+        form.content,
+        Some(page.id),
+        page.author_id,
+        parent_id,
+    )
+    .await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, parent_id, Some(page.id)).await?;
 
     update!(page {
         parent_id: parent_id,
-        title: &form.title,
+        title: &draft.title,
         slug: &slug,
-        content: &content,
+        content: &draft.content,
     })
     .await?;
 
     Ok(redirect!(edit, &page).with("status", "Page saved."))
+}
+
+/// What the editor sent, checked, then passed through the `page.saving` filter, which may change it or refuse it...
+async fn drafted(
+    title: &str,
+    slug: Option<String>,
+    content: Option<serde_json::Value>,
+    id: Option<u64>,
+    author_id: u64,
+    parent_id: Option<u64>,
+) -> laravel::Result<PageDraft> {
+    let draft = PageDraft {
+        title: title.to_owned(),
+        slug,
+        content: editor::content(content)?,
+    };
+    let saving = Saving {
+        id,
+        author_id,
+        parent_id,
+    };
+
+    hooks::apply::<PageSaving>(draft, &saving).await
 }
 
 /// Moves the page to the trash; `trashed_pages::destroy` deletes it for good...

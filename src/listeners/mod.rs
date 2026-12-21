@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod hooks;
 pub mod lockout;
 pub mod page_cache;
 

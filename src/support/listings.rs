@@ -8,7 +8,7 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::models::{Category, Media, MediaSize, Post, SiteSettings};
-use crate::support::seo;
+use crate::support::{hooks, seo};
 
 /// A cover image: the post's featured image when it is an image...
 #[derive(Debug, Serialize)]
@@ -168,7 +168,7 @@ impl Feed {
                 None => None,
             };
             cards.push(PostCard {
-                summary: post.summary(),
+                summary: hooks::excerpt(&post).await?,
                 featured,
                 categories: post.categories.to_vec(),
                 title: post.title,

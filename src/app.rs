@@ -8,6 +8,7 @@ use laravel::{Application, inertia, model};
 use crate::http::middleware::{HandleInertiaRequests, example_middleware, security_headers};
 use crate::models::User;
 use crate::routes;
+use crate::support::hooks::{self, Hooks};
 use crate::support::themes::{self, Themes};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -27,6 +28,7 @@ pub fn configure() -> ApplicationBuilder {
             // Long passwords outlast guessing better than character classes do; bcrypt stops at 72 bytes, and
             // `Password` already rejects anything longer...
             app.instance(PasswordRule::min(12));
+            app.instance(Hooks::default());
             themes::register(app);
         })
         .booted(async |app| {
@@ -38,6 +40,7 @@ pub fn configure() -> ApplicationBuilder {
             views.share("app_version", env!("CARGO_PKG_VERSION"));
             views.minijinja(|environment| {
                 environment.add_filter("file_size", crate::support::files::human_size);
+                environment.add_function("hook", hooks::template_hook);
             });
         })
         .with_head(|head, _| {

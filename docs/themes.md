@@ -180,8 +180,26 @@ Archives also receive `term` (the category or tag: `name`, `slug`) and `taxonomy
 | `route("blog::show", post.slug)` | The address of a core route: `home::show`, `blog::index`, `blog::show`, `category_archives::show`, `tag_archives::show`, `search::index`, `feeds::show` |
 | `head()` | The page's `<head>` metadata (see [The `<head>`](#the-head)) |
 | `date(format, tz=…)` | Formats a date with strftime directives: `post.published_at\|date(site.date_format, tz=site.timezone)` |
+| `hook("post.after_content")` | What plugins put in a place of the page, as sanitized HTML; nothing when no plugin uses it (see [Places for plugins](#places-for-plugins)) |
 
-Everything is escaped as HTML unless the core marks it as trusted (`body` and `head()`). Don't use `|safe` on anything else.
+Everything is escaped as HTML unless the core marks it as trusted (`body`, `head()` and `hook(..)`). Don't use `|safe` on anything else.
+
+## Places for plugins
+
+Plugins add things around a post's or a page's content, such as a reading time or share links, in the places a theme offers with `hook(..)`. The core sanitizes what they return, as it does `body`. A theme that leaves a place out simply doesn't show what plugins put there.
+
+| Place | Where it belongs |
+| --- | --- |
+| `hook("post.before_content")` | In `single`, just before `{{ body }}` |
+| `hook("post.after_content")` | In `single`, just after `{{ body }}` |
+| `hook("page.before_content")` | In `page`, just before `{{ body }}` |
+| `hook("page.after_content")` | In `page`, just after `{{ body }}` |
+
+```jinja
+<div class="content">{{ hook("post.before_content") }}{{ body }}{{ hook("post.after_content") }}</div>
+```
+
+Plugins may also add `<meta>` tags, which `{{ head() }}` renders with the rest.
 
 ## Menus
 
@@ -256,5 +274,6 @@ After editing a theme's files on a live site, clear the cached pages in **Settin
 - Templates for the pages you care about: `single`, `page`, `archive`, `search`, `404`.
 - Styles for every content block, both colour schemes if you support them, and a visible focus outline.
 - No inline scripts, styles or `on…` handlers: the console shows no Content Security Policy errors.
+- The places for plugins around `{{ body }}` in `single` and `page`.
 - `screenshot.png` at 1200×900.
 - Try it: activate it, then visit the home page, a post, a nested page, a category, a tag, a search, a missing page and a page of a list after the first.

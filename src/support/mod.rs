@@ -1,6 +1,7 @@
 pub mod activity;
 pub mod blocks;
 pub mod files;
+pub mod hooks;
 pub mod like;
 pub mod listings;
 pub mod lockout;

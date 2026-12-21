@@ -15,6 +15,10 @@ use crate::http::handlers::admin::{block_conversions, previews, published_posts,
 use crate::http::handlers::blog;
 use crate::models::{Category, Media, Post, PostPolicy, SiteSettings, Status, Tag, User};
 use crate::support::blocks::Document;
+use crate::support::hooks::{
+    self,
+    catalog::{PostDraft, PostSaving, Saving},
+};
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -138,17 +142,17 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<StorePost>,
 ) -> laravel::Result<Redirect> {
-    let slug = slug_for(form.slug.as_deref(), &form.title, None).await?;
     let featured_media_id = featured_image(form.featured_media_id).await?;
-    let content = editor::content(form.content)?;
+    let draft = drafted(&form.title, form.slug, form.excerpt, form.content, None, user.id).await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, None).await?;
 
     let post = db::transaction(async |_| {
         let post = create!(Post {
             author: &user,
-            title: &form.title,
+            title: &draft.title,
             slug: &slug,
-            content: &content,
-            excerpt: form.excerpt.as_deref().unwrap_or_default(),
+            content: &draft.content,
+            excerpt: &draft.excerpt,
             featured_media_id: featured_media_id,
         })
         .await?;
@@ -179,16 +183,24 @@ pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::
         return Ok(redirect!(edit, &post).with("error", "Restore the post before editing it."));
     }
 
-    let slug = slug_for(form.slug.as_deref(), &form.title, Some(post.id)).await?;
     let featured_media_id = featured_image(form.featured_media_id).await?;
-    let content = editor::content(form.content)?;
+    let draft = drafted(
+        &form.title,
+        form.slug,
+        form.excerpt,
+        form.content,
+        Some(post.id),
+        post.author_id,
+    )
+    .await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, Some(post.id)).await?;
 
     db::transaction(async |_| {
         update!(post {
-            title: &form.title,
+            title: &draft.title,
             slug: &slug,
-            content: &content,
-            excerpt: form.excerpt.as_deref().unwrap_or_default(),
+            content: &draft.content,
+            excerpt: &draft.excerpt,
             featured_media_id: featured_media_id,
         })
         .await?;
@@ -204,6 +216,30 @@ pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::
     .await?;
 
     Ok(redirect!(edit, &post).with("status", "Post saved."))
+}
+
+/// What the editor sent, checked, then passed through the `post.saving` filter, which may change it or refuse it...
+async fn drafted(
+    title: &str,
+    slug: Option<String>,
+    excerpt: Option<String>,
+    content: Option<serde_json::Value>,
+    id: Option<u64>,
+    author_id: u64,
+) -> laravel::Result<PostDraft> {
+    let draft = PostDraft {
+        title: title.to_owned(),
+        slug,
+        excerpt: excerpt.unwrap_or_default(),
+        content: editor::content(content)?,
+    };
+    let saving = Saving {
+        id,
+        author_id,
+        parent_id: None,
+    };
+
+    hooks::apply::<PostSaving>(draft, &saving).await
 }
 
 /// Moves the post to the trash; `trashed_posts::destroy` deletes it for good...

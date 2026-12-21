@@ -3,7 +3,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::http::handlers::admin::editor;
-use crate::support::blocks;
+use crate::support::hooks::{
+    self,
+    catalog::{Destination, Rendering},
+};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -19,8 +22,13 @@ pub struct Preview {
 /// Renders the editor's blocks exactly as the public site will...
 pub async fn store(Valid(form): Valid<PreviewRequest>) -> laravel::Result<Json<Preview>> {
     let document = editor::content(form.content)?;
+    let rendering = Rendering {
+        destination: Destination::Preview,
+        kind: None,
+        id: None,
+    };
 
     Ok(Json(Preview {
-        html: blocks::render(&document),
+        html: hooks::render_content(&document, &rendering).await?,
     }))
 }

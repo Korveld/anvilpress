@@ -5,7 +5,8 @@ use percent_encoding::percent_decode_str;
 use serde::Serialize;
 
 use crate::models::{Page, SiteSettings};
-use crate::support::blocks;
+use crate::support::hooks::catalog::{Destination, Entry, Kind, PageAfterContent, PageBeforeContent, Rendering};
+use crate::support::hooks::{self, SLOTS};
 use crate::support::themes::{self, Template};
 
 /// A link to another page: an ancestor in the breadcrumbs or a subpage...
@@ -85,18 +86,27 @@ pub async fn render(
         })
         .collect();
 
-    let body = Html::raw(blocks::render(&page.content));
+    let rendering = Rendering {
+        destination: Destination::Site,
+        kind: Some(Kind::Page),
+        id: Some(page.id),
+    };
+    let body = Html::raw(hooks::render_content(&page.content, &rendering).await?);
+    let slots =
+        hooks::content_slots::<PageBeforeContent, PageAfterContent>(async || Entry::of_page(&page).await).await?;
     let description = page.summary();
     let mut head = Head::new().title(&page.title);
     if !description.is_empty() {
         head = head.description(&description);
     }
     head::merge(head);
+    hooks::head(template.kind(), Some(page.id)).await?;
     let theme = themes::current().await?;
 
     Ok(theme
         .view(template, data! { page, description, breadcrumbs, children })
-        .with_html("body", body))
+        .with_html("body", body)
+        .with_value(SLOTS, slots.into_template_value()))
 }
 
 /// The decoded slugs of a path such as `/company/team`; none when a segment is empty or not UTF-8...
