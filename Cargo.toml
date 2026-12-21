@@ -6,12 +6,20 @@ rust-version = "1.99"
 license = "AGPL-3.0-or-later"
 publish = false
 
+# The plugin API's types and the plugin SDK are crates of their own, under MIT OR Apache-2.0, so plugins can use them
+# whatever their license (`LICENSE-EXCEPTION.md`). The fixture plugins the tests build are a workspace of their own.
+[workspace]
+members = ["crates/*"]
+exclude = ["tests/fixtures/plugins"]
+default-members = ["."]
+
 # Keep `app` as the library name when renaming the package.
 [lib]
 name = "app"
 
 [dependencies]
 ammonia = "4.2.6"
+anvilpress-plugin-api = { path = "crates/anvilpress-plugin-api" }
 constant_time_eq = "0.4"
 extism = { version = "1.42", default-features = false, features = ["wasmtime-default-features"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }

@@ -97,7 +97,7 @@ fn default_priority() -> i32 {
 impl Subscription {
     /// The function the plugin exports for this hook: its name with `_` for `.`, such as `content_render`...
     pub fn export(&self) -> String {
-        self.name.replace('.', "_")
+        anvilpress_plugin_api::hooks::export_name(&self.name)
     }
 }
 
@@ -141,7 +141,7 @@ impl Manifest {
 
         let mut seen = Vec::new();
         for subscription in &self.hooks {
-            if !hooks::catalog::NAMES.contains(&subscription.name.as_str()) {
+            if !anvilpress_plugin_api::hooks::exists(&subscription.name) {
                 return Err(ManifestError::UnknownHook(subscription.name.clone()));
             }
             if seen.contains(&&subscription.name) {

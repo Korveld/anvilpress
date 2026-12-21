@@ -123,6 +123,23 @@ async fn a_plugin_takes_part_through_the_hooks_it_lists(app: Application) -> lar
         .await
         .assert_see_html(r#"<p class="hello">Welcome from a plugin</p>"#);
 
+    // `post.saving` through the SDK: a refusal on a field, and a changed excerpt...
+    let author = app::models::User::factory().create().await?;
+    app.post("/admin/posts")
+        .acting_as(&author)
+        .form([("title", "Forbidden")])
+        .await
+        .assert_invalid_messages(&[("title", "Hello doesn't allow that title.")]);
+    app.post("/admin/posts")
+        .acting_as(&author)
+        .form([("title", "Fine"), ("excerpt", "Short.")])
+        .await
+        .assert_redirect();
+    let fine = Post::query().filter(Post::title.eq("Fine")).first_or_fail().await?;
+    assert_eq!(fine.excerpt, "Short. (checked by Hello)");
+    // ...which also cleared its storage for a new post...
+    app.assert_database_count("plugin_data", 0).await;
+
     hello.disable().await?;
     assert!(!hello.is_enabled());
     app.get("/blog/hello-world")

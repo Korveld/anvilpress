@@ -5,7 +5,7 @@ use percent_encoding::percent_decode_str;
 use serde::Serialize;
 
 use crate::models::{Page, SiteSettings};
-use crate::support::hooks::catalog::{Destination, Entry, Kind, PageAfterContent, PageBeforeContent, Rendering};
+use crate::support::hooks::catalog::{self, Destination, Kind, PageAfterContent, PageBeforeContent, Rendering};
 use crate::support::hooks::{self, SLOTS};
 use crate::support::themes::{self, Template};
 
@@ -93,7 +93,8 @@ pub async fn render(
     };
     let body = Html::raw(hooks::render_content(&page.content, &rendering).await?);
     let slots =
-        hooks::content_slots::<PageBeforeContent, PageAfterContent>(async || Entry::of_page(&page).await).await?;
+        hooks::content_slots::<PageBeforeContent, PageAfterContent>(async || catalog::entry_of_page(&page).await)
+            .await?;
     let description = page.summary();
     let mut head = Head::new().title(&page.title);
     if !description.is_empty() {

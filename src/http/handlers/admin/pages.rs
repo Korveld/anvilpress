@@ -17,7 +17,7 @@ use crate::models::{Page, PagePolicy, SiteSettings, Status, User};
 use crate::support::blocks::Document;
 use crate::support::hooks::{
     self,
-    catalog::{PageDraft, PageSaving, Saving},
+    catalog::{self, PageDraft, PageSaving, Saving},
 };
 
 #[laravel::query]
@@ -111,7 +111,7 @@ pub async fn store(
     Valid(form): Valid<StorePage>,
 ) -> laravel::Result<Redirect> {
     let parent_id = parent_for(form.parent_id, None).await?;
-    let draft = drafted(&form.title, form.slug, form.content, None, user.id, parent_id).await?;
+    let (draft, content) = drafted(&form.title, form.slug, form.content, None, user.id, parent_id).await?;
     let slug = slug_for(draft.slug.as_deref(), &draft.title, parent_id, None).await?;
 
     let page = create!(Page {
@@ -119,7 +119,7 @@ pub async fn store(
         parent_id: parent_id,
         title: &draft.title,
         slug: &slug,
-        content: &draft.content,
+        content: &content,
     })
     .await?;
 
@@ -138,7 +138,7 @@ pub async fn update(mut page: Page, Valid(form): Valid<UpdatePage>) -> laravel::
     }
 
     let parent_id = parent_for(form.parent_id, Some(page.id)).await?;
-    let draft = drafted(
+    let (draft, content) = drafted(
         &form.title,
         form.slug,
         form.content,
@@ -153,7 +153,7 @@ pub async fn update(mut page: Page, Valid(form): Valid<UpdatePage>) -> laravel::
         parent_id: parent_id,
         title: &draft.title,
         slug: &slug,
-        content: &draft.content,
+        content: &content,
     })
     .await?;
 
@@ -168,11 +168,11 @@ async fn drafted(
     id: Option<u64>,
     author_id: u64,
     parent_id: Option<u64>,
-) -> laravel::Result<PageDraft> {
+) -> laravel::Result<(PageDraft, Document)> {
     let draft = PageDraft {
         title: title.to_owned(),
         slug,
-        content: editor::content(content)?,
+        content: catalog::document(&editor::content(content)?)?,
     };
     let saving = Saving {
         id,
@@ -180,7 +180,12 @@ async fn drafted(
         parent_id,
     };
 
-    hooks::apply::<PageSaving>(draft, &saving).await
+    let draft = hooks::apply::<PageSaving>(draft, &saving).await?;
+    // Handlers' documents were checked as they came; this is the one to store...
+    match catalog::checked_document(&draft.content) {
+        Ok(content) => Ok((draft, content)),
+        Err(error) => invalid!(content => error),
+    }
 }
 
 /// Moves the page to the trash; `trashed_pages::destroy` deletes it for good...

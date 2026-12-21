@@ -17,11 +17,10 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 
+use anvilpress_plugin_api::{ActionInput, FilterInput};
 use laravel::head::{self, Head};
 use laravel::validation::invalid;
 use laravel::view::minijinja::{State, Value as TemplateValue};
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub mod catalog;
@@ -32,8 +31,10 @@ use crate::models::Post;
 use crate::models::shorten;
 use crate::support::blocks::{self, Document};
 
-/// The version of the hooks' names and shapes that plugins are written against...
-pub const API_VERSION: u32 = 1;
+pub use anvilpress_plugin_api::{API_VERSION, Action, Filter, Rejection};
+
+/// What a filter's handler answers, as JSON...
+pub type Reply = anvilpress_plugin_api::Reply<Value>;
 
 /// The priority of a handler that doesn't ask for another...
 pub const DEFAULT_PRIORITY: i32 = 10;
@@ -43,21 +44,6 @@ pub const SLOTS: &str = "__hook_slots";
 
 pub type HandlerFuture = Pin<Box<dyn Future<Output = Result<Reply, String>> + Send>>;
 pub type Handler = Arc<dyn Fn(Value) -> HandlerFuture + Send + Sync>;
-
-/// What a filter's handler answers...
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Reply {
-    Value(Value),
-    Reject(Rejection),
-}
-
-/// A filter's refusal of a save, shown on the form like any other validation error...
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Rejection {
-    pub field: String,
-    pub message: String,
-}
 
 /// Why a native handler didn't return a value...
 #[derive(Debug)]
@@ -78,28 +64,17 @@ impl From<&str> for HookError {
     }
 }
 
-/// A filter: a value that handlers may change, and what they're told about where it comes from...
-pub trait Filter {
-    const NAME: &'static str;
+/// What the core asks of a filter's handlers, beyond the shape of the value...
+pub trait FilterRules: Filter {
     /// Whether handlers may refuse the save the value belongs to, and the fields a refusal may name (the first one
     /// when it names another)...
     const REJECTS_ON: &'static [&'static str] = &[];
-
-    type Value: Serialize + DeserializeOwned + Send;
-    type Context: Serialize + DeserializeOwned + Send;
 
     /// Checks and cleans a value a handler returned, as the core would check the same value from a form; a value it
     /// refuses is dropped, and the previous one goes on to the next handler...
     fn accept(_value: &mut Self::Value) -> Result<(), String> {
         Ok(())
     }
-}
-
-/// An action: something that happened, with what handlers are told about it...
-pub trait Action {
-    const NAME: &'static str;
-
-    type Payload: Serialize + DeserializeOwned + Send;
 }
 
 #[derive(Clone)]
@@ -126,8 +101,9 @@ pub struct UnknownHook(pub String);
 impl Hooks {
     /// Adds a handler to the hook called `hook`, which must be one the catalog knows...
     pub fn add(&self, hook: &str, owner: &str, priority: i32, handler: Handler) -> Result<(), UnknownHook> {
-        let hook = catalog::NAMES
+        let hook = catalog::ACTIONS
             .iter()
+            .chain(catalog::FILTERS)
             .copied()
             .find(|known| *known == hook)
             .ok_or_else(|| UnknownHook(hook.to_owned()))?;
@@ -226,7 +202,7 @@ impl Hooks {
     }
 
     /// Passes `value` through the filter's handlers. A refusal becomes a validation error of the field it names.
-    pub async fn apply<F: Filter>(&self, value: F::Value, context: &F::Context) -> laravel::Result<F::Value> {
+    pub async fn apply<F: FilterRules>(&self, value: F::Value, context: &F::Context) -> laravel::Result<F::Value> {
         let handlers = self.handlers(F::NAME);
         if handlers.is_empty() {
             return Ok(value);
@@ -288,23 +264,12 @@ impl Hooks {
     }
 }
 
-#[derive(Deserialize)]
-struct FilterInput<V, C> {
-    value: V,
-    context: C,
-}
-
-#[derive(Deserialize)]
-struct ActionInput<P> {
-    payload: P,
-}
-
 fn skipped(registration: &Registration, hook: &str, error: &str) {
     tracing::warn!(hook, owner = %registration.owner, error, "skipped a hook handler");
 }
 
 /// Passes `value` through a filter with the application's hooks...
-pub async fn apply<F: Filter>(value: F::Value, context: &F::Context) -> laravel::Result<F::Value> {
+pub async fn apply<F: FilterRules>(value: F::Value, context: &F::Context) -> laravel::Result<F::Value> {
     laravel::resolve::<Hooks>().await?.apply::<F>(value, context).await
 }
 
@@ -332,7 +297,7 @@ pub fn clean(html: &str) -> String {
 /// A filter of HTML: the handlers' result is cleaned, unless no handler is there to change it...
 pub async fn apply_html<F>(html: String, context: &F::Context) -> laravel::Result<String>
 where
-    F: Filter<Value = String>,
+    F: FilterRules<Value = String>,
 {
     let hooks = laravel::resolve::<Hooks>().await?;
     if !hooks.has(F::NAME) {
@@ -380,8 +345,8 @@ pub async fn render_content(document: &Document, rendering: &Rendering) -> larav
 /// The slots around an entry's content, gathered only when a handler is there to fill them...
 pub async fn content_slots<Before, After>(entry: impl AsyncFnOnce() -> laravel::Result<Entry>) -> laravel::Result<Slots>
 where
-    Before: Filter<Value = String, Context = Entry>,
-    After: Filter<Value = String, Context = Entry>,
+    Before: FilterRules<Value = String, Context = Entry>,
+    After: FilterRules<Value = String, Context = Entry>,
 {
     let hooks = laravel::resolve::<Hooks>().await?;
     let mut slots = Slots::default();

@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 
 use super::runtime::{HostError, Identity, host_function};
 use crate::models::{Page, PluginData, Post};
-use crate::support::hooks::catalog::{Entry, Kind};
+use crate::support::hooks::catalog::{self, Entry, Kind};
+use anvilpress_plugin_api::host::{ContentRequest, FetchRequest, KeyRequest, Level, LogRequest, StoreRequest};
 
 /// A request to a host function is read only up to this size...
 pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
@@ -51,21 +52,6 @@ fn parse<T: for<'de> Deserialize<'de>>(input: Value) -> Result<T, HostError> {
     serde_json::from_value(input).map_err(|error| HostError::Denied(format!("malformed request: {error}")))
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Level {
-    Debug,
-    Info,
-    Warn,
-    Error,
-}
-
-#[derive(Deserialize)]
-struct LogRequest {
-    level: Level,
-    message: String,
-}
-
 fn log(identity: &Identity, _: Instant, input: Value) -> Result<Value, HostError> {
     let LogRequest { level, message } = parse(input)?;
     let message: String = message.chars().take(MAX_LOG_MESSAGE).collect();
@@ -81,11 +67,6 @@ fn log(identity: &Identity, _: Instant, input: Value) -> Result<Value, HostError
     Ok(Value::Null)
 }
 
-#[derive(Deserialize)]
-struct KeyRequest {
-    key: String,
-}
-
 fn setting_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, HostError> {
     let KeyRequest { key } = parse(input)?;
     let settings = identity
@@ -94,13 +75,6 @@ fn setting_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
         .unwrap_or_else(|poisoned| poisoned.into_inner());
 
     Ok(settings.get(&key).cloned().unwrap_or(Value::Null))
-}
-
-#[derive(Deserialize)]
-struct ContentRequest {
-    kind: Kind,
-    id: Option<u64>,
-    slug: Option<String>,
 }
 
 /// A published post or page by id (or a post by slug), as hooks see entries; `null` when the site doesn't show it...
@@ -112,14 +86,14 @@ fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
     }
     let request: ContentRequest = parse(input)?;
 
-    let entry = block_on(async {
+    let entry: Option<Entry> = block_on(async {
         match (request.kind, request.id, request.slug) {
             (Kind::Post, Some(id), _) => match Post::query()
                 .filter(Post::id.eq(id) & Post::published())
                 .first()
                 .await?
             {
-                Some(post) => Ok(Some(Entry::of_post(&post)?)),
+                Some(post) => Ok(Some(catalog::entry_of_post(&post)?)),
                 None => Ok(None),
             },
             (Kind::Post, None, Some(slug)) => match Post::query()
@@ -127,7 +101,7 @@ fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
                 .first()
                 .await?
             {
-                Some(post) => Ok(Some(Entry::of_post(&post)?)),
+                Some(post) => Ok(Some(catalog::entry_of_post(&post)?)),
                 None => Ok(None),
             },
             (Kind::Page, Some(id), _) => match Page::query()
@@ -135,7 +109,7 @@ fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
                 .first()
                 .await?
             {
-                Some(page) => Ok(Some(Entry::of_page(&page).await?)),
+                Some(page) => Ok(Some(catalog::entry_of_page(&page).await?)),
                 None => Ok(None),
             },
             _ => Ok(None),
@@ -172,12 +146,6 @@ fn storage_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
     )?;
 
     Ok(stored.map(|data| data.value).unwrap_or(Value::Null))
-}
-
-#[derive(Deserialize)]
-struct StoreRequest {
-    key: String,
-    value: Value,
 }
 
 fn storage_set(identity: &Identity, _: Instant, input: Value) -> Result<Value, HostError> {
@@ -236,20 +204,6 @@ fn storage_delete(identity: &Identity, _: Instant, input: Value) -> Result<Value
     })?;
 
     Ok(Value::Null)
-}
-
-#[derive(Deserialize)]
-struct FetchRequest {
-    #[serde(default = "get")]
-    method: String,
-    url: String,
-    #[serde(default)]
-    headers: std::collections::BTreeMap<String, String>,
-    body: Option<String>,
-}
-
-fn get() -> String {
-    "GET".to_owned()
 }
 
 /// An HTTP request to a host the manifest allows. Redirects aren't followed: the plugin gets the `3xx` and its

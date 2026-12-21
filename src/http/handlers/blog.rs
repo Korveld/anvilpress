@@ -5,7 +5,7 @@ use laravel::view::{Html, View};
 
 use crate::http::handlers::home;
 use crate::models::{Post, SiteSettings};
-use crate::support::hooks::catalog::{Destination, Entry, Kind, PostAfterContent, PostBeforeContent, Rendering};
+use crate::support::hooks::catalog::{self, Destination, Kind, PostAfterContent, PostBeforeContent, Rendering};
 use crate::support::hooks::{self, SLOTS};
 use crate::support::listings::{self, Featured};
 use crate::support::seo;
@@ -53,7 +53,8 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
         id: Some(post.id),
     };
     let body = Html::raw(hooks::render_content(&post.content, &rendering).await?);
-    let slots = hooks::content_slots::<PostBeforeContent, PostAfterContent>(async || Entry::of_post(&post)).await?;
+    let slots =
+        hooks::content_slots::<PostBeforeContent, PostAfterContent>(async || catalog::entry_of_post(&post)).await?;
     let description = hooks::excerpt(&post).await?;
     let canonical_url = route!(show, &post.slug)?;
     head::merge(post_head(&post, &description, &canonical_url, featured.as_ref()));

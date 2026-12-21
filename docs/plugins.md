@@ -1,6 +1,6 @@
 # Plugins
 
-AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. This guide grows with the plugin system; the admin page for plugins and the SDK come next.
+AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. This guide grows with the plugin system; the admin page for plugins comes next.
 
 The manifest, the host functions, the hooks and the shape of their data are a public interface covered by the plugin exception (`LICENSE-EXCEPTION.md`). They change only with a new version of the plugin API, which is now **1**.
 
@@ -83,6 +83,85 @@ Each call into a plugin runs under limits an admin sets for the whole site:
 | Calls in a row that may fail before the plugin is turned off | 5 | `PLUGIN_MAX_FAILURES` |
 
 An answer is read up to 4 MB. A call that runs out of time or memory, traps (a panic in Rust), asks for what it may not, or answers what its hook doesn't accept, fails: the hook goes on without it, and the instance it ran on is thrown away. When a plugin's calls fail as many times in a row as the limit allows, it is turned off and the activity log says so (`plugin.failed`). Up to four calls into the same plugin run at once.
+
+## Writing a plugin in Rust
+
+The SDK, `anvilpress-plugin`, writes the exports for you and wraps the host functions. It and `anvilpress-plugin-api`, the crate with the hooks' data it shares with AnvilPress, are under MIT OR Apache-2.0, so your plugin may be under any license (`LICENSE-EXCEPTION.md`). Until they are on crates.io, depend on them from a checkout of AnvilPress by path.
+
+```toml
+# Cargo.toml
+[package]
+name = "reading-time"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+anvilpress-plugin = { path = "../anvilpress/crates/anvilpress-plugin" }
+
+# A smaller module loads and compiles faster...
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+```
+
+```rust
+// src/lib.rs
+use anvilpress_plugin::prelude::*;
+
+// `post.after_content`: HTML after a post's content, starting empty...
+filter!(post_after_content, |html, post| {
+    let words_per_minute: u64 = settings::get("words_per_minute")?.unwrap_or(200);
+    let words = post.content.plain_text().split_whitespace().count() as u64;
+    let minutes = words.div_ceil(words_per_minute).max(1);
+
+    Ok(format!(r#"{html}<p class="reading-time">{minutes} min read</p>"#))
+});
+
+// `post.saving`: refuse a save, or change what's saved...
+filter!(post_saving, |mut draft, _saving| {
+    if draft.title.trim().is_empty() {
+        return Err(reject("title", "A post needs a title."));
+    }
+    draft.title = draft.title.trim().to_owned();
+    Ok(draft)
+});
+
+// `post.published`: something happened; nothing to return...
+action!(post_published, |post| {
+    storage::set("last_published", &post.id)?;
+    log::info(format!("“{}” was published", post.title));
+    Ok(())
+});
+```
+
+`filter!(hook, handler)` and `action!(hook, handler)` take the hook's name with `_` for `.` — the same name as the export, so the two can't differ — and a closure or function. A filter's handler gets the value and its context with their types (`html: String`, `post: Entry`…) and returns the value; an action's handler gets the payload. Any error converts with `?` and fails the call; `reject(field, message)` refuses a `post.saving` or `page.saving`.
+
+| Module | Host functions |
+| --- | --- |
+| `log::{debug, info, warn, error}` | `log`; logging never fails a handler |
+| `settings::get::<T>(key)` | `setting_get` |
+| `content::{post, post_by_slug, page}` | `content_get` |
+| `storage::{get::<T>, set, delete}` | `storage_get`, `storage_set`, `storage_delete` |
+| `http::{get, fetch}` | `http_fetch`; `response.json::<T>()` reads the body |
+
+Build for WebAssembly and install the module next to the manifest:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --release --target wasm32-unknown-unknown
+mkdir -p ../anvilpress/plugins/reading-time
+cp plugin.toml ../anvilpress/plugins/reading-time/
+cp target/wasm32-unknown-unknown/release/reading_time.wasm ../anvilpress/plugins/reading-time/plugin.wasm
+```
+
+### Other languages
+
+A plugin is any WebAssembly module Extism can run: [Extism's PDKs](https://extism.org/docs/concepts/pdk) exist for Go, JavaScript, C, Zig, AssemblyScript and more. Export a function per hook that reads its input as JSON and sets its output as JSON, and call the host functions in `extism:host/user` with JSON text, as the sections below describe. Don't use the PDK's own HTTP: AnvilPress doesn't offer it; use `http_fetch`.
 
 ## Actions and filters
 

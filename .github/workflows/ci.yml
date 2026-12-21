@@ -51,13 +51,22 @@ jobs:
                   cache-on-failure: true
 
             - name: Check formatting
-              run: cargo fmt --check
+              run: |
+                  cargo fmt --all --check
+                  cargo fmt --all --check --manifest-path tests/fixtures/plugins/Cargo.toml
 
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
 
+            # The plugin SDK runs only inside WebAssembly; its API crate's tests run anywhere...
+            - name: Lint the plugin SDK
+              run: cargo clippy -p anvilpress-plugin-api -p anvilpress-plugin --target wasm32-unknown-unknown -- -D warnings
+
             - name: Test
               run: cargo test
+
+            - name: Test the plugin API crate
+              run: cargo test -p anvilpress-plugin-api
 
     frontend:
         name: Frontend
@@ -164,6 +173,10 @@ jobs:
             # Licenses that can ship in an AGPL program, crates only from crates.io, no wildcards (deny.toml)...
             - name: Check Rust dependencies
               run: cargo deny check
+
+            # Plugins built with the SDK may be under any license, so it links nothing copyleft (crates/deny.toml)...
+            - name: Check the plugin SDK's dependencies
+              run: cargo deny --manifest-path crates/anvilpress-plugin/Cargo.toml --config crates/deny.toml check
 
             - uses: actions/setup-node@v7
               with:

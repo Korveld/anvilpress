@@ -17,7 +17,7 @@ use crate::models::{Category, Media, Post, PostPolicy, SiteSettings, Status, Tag
 use crate::support::blocks::Document;
 use crate::support::hooks::{
     self,
-    catalog::{PostDraft, PostSaving, Saving},
+    catalog::{self, PostDraft, PostSaving, Saving},
 };
 
 #[laravel::query]
@@ -143,7 +143,7 @@ pub async fn store(
     Valid(form): Valid<StorePost>,
 ) -> laravel::Result<Redirect> {
     let featured_media_id = featured_image(form.featured_media_id).await?;
-    let draft = drafted(&form.title, form.slug, form.excerpt, form.content, None, user.id).await?;
+    let (draft, content) = drafted(&form.title, form.slug, form.excerpt, form.content, None, user.id).await?;
     let slug = slug_for(draft.slug.as_deref(), &draft.title, None).await?;
 
     let post = db::transaction(async |_| {
@@ -151,7 +151,7 @@ pub async fn store(
             author: &user,
             title: &draft.title,
             slug: &slug,
-            content: &draft.content,
+            content: &content,
             excerpt: &draft.excerpt,
             featured_media_id: featured_media_id,
         })
@@ -184,7 +184,7 @@ pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::
     }
 
     let featured_media_id = featured_image(form.featured_media_id).await?;
-    let draft = drafted(
+    let (draft, content) = drafted(
         &form.title,
         form.slug,
         form.excerpt,
@@ -199,7 +199,7 @@ pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::
         update!(post {
             title: &draft.title,
             slug: &slug,
-            content: &draft.content,
+            content: &content,
             excerpt: &draft.excerpt,
             featured_media_id: featured_media_id,
         })
@@ -226,12 +226,12 @@ async fn drafted(
     content: Option<serde_json::Value>,
     id: Option<u64>,
     author_id: u64,
-) -> laravel::Result<PostDraft> {
+) -> laravel::Result<(PostDraft, Document)> {
     let draft = PostDraft {
         title: title.to_owned(),
         slug,
         excerpt: excerpt.unwrap_or_default(),
-        content: editor::content(content)?,
+        content: catalog::document(&editor::content(content)?)?,
     };
     let saving = Saving {
         id,
@@ -239,7 +239,12 @@ async fn drafted(
         parent_id: None,
     };
 
-    hooks::apply::<PostSaving>(draft, &saving).await
+    let draft = hooks::apply::<PostSaving>(draft, &saving).await?;
+    // Handlers' documents were checked as they came; this is the one to store...
+    match catalog::checked_document(&draft.content) {
+        Ok(content) => Ok((draft, content)),
+        Err(error) => invalid!(content => error),
+    }
 }
 
 /// Moves the post to the trash; `trashed_posts::destroy` deletes it for good...

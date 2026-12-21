@@ -9,6 +9,14 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+anvilpress-plugin = { path = "../../../crates/anvilpress-plugin" }
 extism-pdk = { version = "1.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# What docs/plugins.md suggests for a plugin's release build: a smaller module loads and compiles faster...
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

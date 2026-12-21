@@ -19,3 +19,6 @@ name = "post.published"
 [[hook]]
 name = "post.after_content"
 priority = 20
+
+[[hook]]
+name = "post.saving"

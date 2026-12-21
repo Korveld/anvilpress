@@ -419,3 +419,27 @@ async fn an_upload_is_told_with_its_address(_app: Application) -> laravel::Resul
 
     Ok(())
 }
+
+/// Plugins get documents as `anvilpress_plugin_api::Document`; it must read and write every block exactly as the
+/// core's own type does...
+#[laravel::test]
+async fn the_plugin_api_s_document_has_the_core_s_shape() -> laravel::Result<()> {
+    let core = blocks::Document::parse(json!({ "version": 1, "blocks": [
+        { "type": "paragraph", "data": { "text": "Some <strong>bold</strong> text." } },
+        { "type": "heading", "data": { "level": 3, "text": "Title" } },
+        { "type": "list", "data": { "ordered": true, "items": [{ "text": "one", "items": [{ "text": "nested" }] }, { "text": "two" }] } },
+        { "type": "quote", "data": { "text": "Said", "citation": "Someone" } },
+        { "type": "code", "data": { "code": "fn main() {}", "language": "rust" } },
+        { "type": "separator", "data": {} },
+        { "type": "image", "data": { "media_id": 4, "url": "/media/a.png", "alt": "A", "caption": "C", "width": 10, "height": 20 } },
+        { "type": "image", "data": { "media_id": null, "url": "https://example.com/b.png", "alt": "", "caption": "" } },
+        { "type": "classic", "data": { "markdown": "| a |\n| - |\n| 1 |" } },
+    ] }))
+    .expect("a valid document");
+
+    let api = app::support::hooks::catalog::document(&core)?;
+    assert_eq!(serde_json::to_value(&api)?, serde_json::to_value(&core)?);
+    assert_eq!(app::support::hooks::catalog::checked_document(&api).unwrap(), core);
+
+    Ok(())
+}

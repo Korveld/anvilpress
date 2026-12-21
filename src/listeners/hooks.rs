@@ -7,14 +7,14 @@ use laravel::model::{Created, Deleted, Updated};
 
 use crate::models::{Media, Page, Post, Status};
 use crate::support::hooks::catalog::{
-    Entry, MediaFile, MediaUploaded, PageDeleted, PagePublished, PageRestored, PageSaved, PageTrashed, PostDeleted,
+    self, Entry, MediaUploaded, PageDeleted, PagePublished, PageRestored, PageSaved, PageTrashed, PostDeleted,
     PostPublished, PostRestored, PostSaved, PostTrashed,
 };
 use crate::support::hooks::{self, Action};
 
 #[listener]
 pub async fn post_created(event: Event<Created<Post>>) -> laravel::Result<()> {
-    let entry = Entry::of_post(&event.model)?;
+    let entry = catalog::entry_of_post(&event.model)?;
     let published = event.model.status == Status::Published;
 
     tell::<PostSaved, PostPublished, PostTrashed, PostRestored>(entry, Change::created(published)).await
@@ -30,17 +30,17 @@ pub async fn post_updated(event: Event<Updated<Post>>) -> laravel::Result<()> {
             .then(|| changes.new(Post::deleted_at).is_some()),
     };
 
-    tell::<PostSaved, PostPublished, PostTrashed, PostRestored>(Entry::of_post(&event.model)?, change).await
+    tell::<PostSaved, PostPublished, PostTrashed, PostRestored>(catalog::entry_of_post(&event.model)?, change).await
 }
 
 #[listener]
 pub async fn post_deleted(event: Event<Deleted<Post>>) -> laravel::Result<()> {
-    hooks::dispatch::<PostDeleted>(&Entry::of_post(&event.model)?).await
+    hooks::dispatch::<PostDeleted>(&catalog::entry_of_post(&event.model)?).await
 }
 
 #[listener]
 pub async fn page_created(event: Event<Created<Page>>) -> laravel::Result<()> {
-    let entry = Entry::of_page(&event.model).await?;
+    let entry = catalog::entry_of_page(&event.model).await?;
     let published = event.model.status == Status::Published;
 
     tell::<PageSaved, PagePublished, PageTrashed, PageRestored>(entry, Change::created(published)).await
@@ -56,17 +56,18 @@ pub async fn page_updated(event: Event<Updated<Page>>) -> laravel::Result<()> {
             .then(|| changes.new(Page::deleted_at).is_some()),
     };
 
-    tell::<PageSaved, PagePublished, PageTrashed, PageRestored>(Entry::of_page(&event.model).await?, change).await
+    tell::<PageSaved, PagePublished, PageTrashed, PageRestored>(catalog::entry_of_page(&event.model).await?, change)
+        .await
 }
 
 #[listener]
 pub async fn page_deleted(event: Event<Deleted<Page>>) -> laravel::Result<()> {
-    hooks::dispatch::<PageDeleted>(&Entry::of_page(&event.model).await?).await
+    hooks::dispatch::<PageDeleted>(&catalog::entry_of_page(&event.model).await?).await
 }
 
 #[listener]
 pub async fn media_created(event: Event<Created<Media>>) -> laravel::Result<()> {
-    hooks::dispatch::<MediaUploaded>(&MediaFile::of(&event.model).await?).await
+    hooks::dispatch::<MediaUploaded>(&catalog::media_file(&event.model).await?).await
 }
 
 /// What a save did besides changing fields: `published` when the status became published (now, or when the scheduled
