@@ -13,7 +13,8 @@ const VITE_DEV_SOCKET: &str = "ws://localhost:*";
 
 /// Adds the headers that keep pages from doing more than they mean to: a Content Security Policy, HSTS over HTTPS, a
 /// referrer policy and a permissions policy. Global, so errors and static files carry them too; a header a route
-/// sets itself wins.
+/// sets itself wins: files from storage disks (`/media`, `/media-sizes`) keep the framework's
+/// `sandbox; default-src 'none'`, under which nothing in an uploaded file runs or loads.
 ///
 /// The admin's policy trusts a nonce made for each request (`csp_nonce()` in templates, and on every tag `vite(..)`
 /// writes). The public site's pages may come from the page cache, the same bytes for everyone, so a nonce in them

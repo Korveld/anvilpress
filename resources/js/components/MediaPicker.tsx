@@ -225,8 +225,8 @@ export function MediaPicker({
                             disabled={uploading}
                             accept={
                                 imagesOnly
-                                    ? 'image/jpeg,image/png,image/gif,image/webp'
-                                    : 'image/jpeg,image/png,image/gif,image/webp,application/pdf'
+                                    ? 'image/jpeg,image/png,image/gif,image/webp,image/svg+xml'
+                                    : 'image/jpeg,image/png,image/gif,image/webp,image/svg+xml,application/pdf'
                             }
                             onChange={(event) => void upload(event)}
                         />

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use laravel::auth::Authenticated;
 use laravel::http::UploadedFile;
 use laravel::prelude::*;
+use laravel::validation::{Field, Message, RuleError, ValidationRule};
 use laravel::view::View;
 use serde::Serialize;
 
@@ -23,16 +24,34 @@ pub struct MediaFilters {
 #[laravel::input]
 #[validate(authorize(MediaPolicy::create))]
 pub struct StoreMedia {
-    #[validate(
-        bail,
-        min_items(1),
-        max_items(20),
-        mimes("jpg", "png", "gif", "webp", "pdf"),
-        max_kilobytes(10240)
-    )]
+    #[validate(bail, min_items(1), max_items(20), max_kilobytes(10240), LibraryFile)]
     pub files: Vec<UploadedFile>,
     #[validate(exists(MediaFolder::id))]
     pub folder_id: Option<u64>,
+}
+
+/// Each file is one the library takes (`actions::media::inspect`): a JPG, PNG, GIF, WebP or PDF by its contents, not
+/// its name, an image of a size it can handle, or an SVG it can clean...
+pub struct LibraryFile;
+
+impl ValidationRule for LibraryFile {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        let Some(value) = field.value else {
+            return Ok(());
+        };
+        let items = value.as_array().unwrap_or(std::slice::from_ref(value));
+
+        for item in items {
+            let Some(file) = item.as_file() else {
+                return Err(field.reject("The :attribute must be files."));
+            };
+            if let Err(problem) = actions::media::inspect(file).await {
+                return Err(field.reject(Message::new(format!("“:file” {problem}.")).with("file", file.client_name())));
+            }
+        }
+
+        Ok(())
+    }
 }
 
 #[laravel::input]

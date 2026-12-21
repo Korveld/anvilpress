@@ -9,5 +9,6 @@ pub mod menus;
 pub mod page_cache;
 pub mod search;
 pub mod seo;
+pub mod svg;
 pub mod themes;
 pub mod two_factor;

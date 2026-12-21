@@ -68,6 +68,29 @@ test('the admin runs under its Content Security Policy', async ({ page }) => {
     await expect(page.locator('input[name="date_format"][value="custom"]')).toBeChecked();
 });
 
+test('an uploaded SVG is cleaned and shows in the library', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/admin/media');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" onload="alert(1)">
+        <script>alert(2)</script><rect width="40" height="20" fill="#e43717"/></svg>`;
+    await page.locator('input[type=file][name="files[]"]').first().setInputFiles({
+        name: `Badge ${Date.now()}.svg`,
+        mimeType: 'image/svg+xml',
+        buffer: Buffer.from(svg),
+    });
+    await expect(page.getByText('File uploaded.')).toBeVisible();
+
+    const tile = page.locator('img[src$=".svg"]').first();
+    await expect(tile).toBeVisible();
+    await expect.poll(() => tile.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+
+    const kept = await page.request.get((await tile.getAttribute('src')) ?? '');
+    expect(kept.headers()['content-security-policy']).toContain('sandbox');
+    const body = await kept.text();
+    expect(body).toContain('<rect width="40" height="20" fill="#e43717">');
+    expect(body).not.toContain('alert');
+});
+
 test('the editor runs under the admin policy', async ({ page }) => {
     await signIn(page);
     await page.goto('/admin/posts/create');

@@ -19,6 +19,7 @@ mimalloc = "0.1"
 percent-encoding = "2.3.2"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+roxmltree = "0.21.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -56,6 +57,3 @@ opt-level = 3
 
 [profile.dev.package.moxcms]
 opt-level = 3
-
-[dev-dependencies]
-roxmltree = "0.21.3"
