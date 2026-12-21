@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "anvilpress"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "ammonia",
  "constant_time_eq",
