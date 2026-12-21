@@ -16,7 +16,7 @@ pub async fn share_site_settings(request: Request, next: Next) -> laravel::Resul
     let site = SiteSettings::current().await?;
 
     // The admin shows neither the theme's menus nor the public head, so it skips them...
-    if !is_admin(&path) {
+    if !super::is_admin_path(&path) {
         head::merge(seo::defaults(&site));
         if let Some(theme) = &theme {
             laravel::view::share("menus", menus::for_theme(theme, &path).await?);
@@ -28,8 +28,4 @@ pub async fn share_site_settings(request: Request, next: Next) -> laravel::Resul
     laravel::view::share("current_path", path);
 
     Ok(next.run(request).await)
-}
-
-fn is_admin(path: &str) -> bool {
-    path == "/admin" || path.starts_with("/admin/")
 }

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 /** The seeded editor (`database/seeders`); the server rebuilds its own database before the scenarios. */

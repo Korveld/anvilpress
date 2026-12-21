@@ -1,11 +1,13 @@
-import Alpine from 'alpinejs';
+import Alpine from '@alpinejs/csp';
 import htmx from 'htmx.org';
 
 import { releaseReloadStreamsOnPageHide } from './dev-reload';
 import { menuEditor } from './menus/editor';
 
-// Nothing here relies on hx-on or js: expressions, and refusing eval keeps the admin ready for a strict CSP...
+// The admin's Content Security Policy allows no eval and no inline styles without the nonce: nothing here relies on
+// hx-on or js: expressions, and the admin has no htmx indicators to style...
 htmx.config.allowEval = false;
+htmx.config.includeIndicatorStyles = false;
 
 if (import.meta.env.DEV) releaseReloadStreamsOnPageHide();
 
@@ -52,10 +54,38 @@ Alpine.data('confirmDialog', () => ({
     },
 }));
 
+/** The front page choice in the reading settings: the page picker shows only for a static page. */
+Alpine.data('frontPage', () => ({
+    shows: '',
+
+    init() {
+        this.shows = (this.$root as HTMLElement).dataset.shows ?? 'posts';
+    },
+
+    get showsPage() {
+        return this.shows === 'page';
+    },
+}));
+
+/** A preset choice with a field for a format of one's own: typing in the field picks it. */
+Alpine.data('customFormat', () => ({
+    chooseCustom() {
+        (this.$refs.custom as HTMLInputElement).checked = true;
+    },
+}));
+
 /** The media library's upload form: sends as soon as files are chosen or dropped anywhere on the library... */
 Alpine.data('uploader', () => ({
     dragging: false,
     uploading: false,
+
+    dragOver() {
+        this.dragging = true;
+    },
+
+    dragLeave() {
+        this.dragging = false;
+    },
 
     upload() {
         this.uploading = true;

@@ -5,7 +5,7 @@ use laravel::time::ToSpan;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, example_middleware, security_headers};
 use crate::models::User;
 use crate::routes;
 use crate::support::themes::{self, Themes};
@@ -56,6 +56,7 @@ pub fn configure() -> ApplicationBuilder {
             // part of it. `Document::parse` checks it instead.
             middleware.replace(TrimStrings::except(BLOCK_DOCUMENT_FIELDS));
             middleware.replace(ConvertEmptyStringsToNull::except(BLOCK_DOCUMENT_FIELDS));
+            middleware.append(security_headers);
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

@@ -6,6 +6,11 @@ if (import.meta.env.DEV && typeof window !== 'undefined') releaseReloadStreamsOn
 
 void createInertiaApp({
     serverHead: true,
+    // The progress bar adds a <style>, which the admin's Content Security Policy runs only with the request's nonce...
+    nonce:
+        typeof document === 'undefined'
+            ? undefined
+            : document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')?.nonce || undefined,
     progress: {
         color: '#E43717',
     },

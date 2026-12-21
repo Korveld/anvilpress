@@ -225,6 +225,16 @@ Link them with `theme_asset(..)`: addresses with its `?v=` are cached by browser
 
 Themes are plain files with no build step: write CSS and JavaScript that browsers run as they are. If you'd rather use a build tool, commit its output to `assets/`.
 
+## Scripts, styles and the Content Security Policy
+
+Public pages carry a Content Security Policy that runs scripts and loads styles, fonts and frames only from the site itself (`script-src 'self'`, `style-src 'self'`). Pages come from the page cache, the same for every guest, so the policy can't trust a per-request nonce, and `csp_nonce()` doesn't help on the public site. Images may come from anywhere over HTTPS and as `data:` addresses. So:
+
+- Put scripts and styles in `assets/` and link them with `theme_asset(..)`. An inline `<script>` or `<style>` doesn't run.
+- No `style="…"` attributes and no `onclick="…"` or other `on…` handlers: browsers ignore them. Use classes, and add listeners from a script file.
+- Fonts, scripts and styles from other sites (a font service, a CDN) are refused; copy them into `assets/`.
+
+Browsers report what the policy blocks in the developer console. A site owner can send the policy as report-only (`CSP=report-only`) while trying a new theme.
+
 ## Error pages
 
 A missing page renders the theme's `404.html`, or its `index.html`, with `status` (`404`) and `message`. The `<head>` already says `noindex`. A server error renders the theme's `500.html` when it has one, with the same variables; otherwise the core shows a plain page of its own. Keep `500.html` simple: it renders when something has already failed, so avoid anything that might fail again.
@@ -245,5 +255,6 @@ After editing a theme's files on a live site, clear the cached pages in **Settin
 - A layout with `<html lang="{{ site.language }}">`, `{{ head() }}`, a skip link to the content, and the `header`, `nav`, `main` and `footer` landmarks.
 - Templates for the pages you care about: `single`, `page`, `archive`, `search`, `404`.
 - Styles for every content block, both colour schemes if you support them, and a visible focus outline.
+- No inline scripts, styles or `on…` handlers: the console shows no Content Security Policy errors.
 - `screenshot.png` at 1200×900.
 - Try it: activate it, then visit the home page, a post, a nested page, a category, a tag, a search, a missing page and a page of a list after the first.

@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 /** The seeded author (`database/seeders`); no other scenario signs in as them, so their two-factor sign-in is ours. */
