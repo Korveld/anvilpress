@@ -1,8 +1,88 @@
 # Plugins
 
-AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. This guide grows with the plugin system: so far it describes the hooks, the points where a plugin takes part. Loading WebAssembly plugins, their manifest, permissions and SDK come next.
+AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. This guide grows with the plugin system; the admin page for plugins and the SDK come next.
 
-Hooks, their names and the shape of their data are a public interface covered by the plugin exception (`LICENSE-EXCEPTION.md`). They change only with a new version of the plugin API, which is now **1**.
+The manifest, the host functions, the hooks and the shape of their data are a public interface covered by the plugin exception (`LICENSE-EXCEPTION.md`). They change only with a new version of the plugin API, which is now **1**.
+
+## A plugin's folder
+
+```
+plugins/reading-time/
+├── plugin.toml    the manifest
+└── plugin.wasm    the module
+```
+
+The folder's name is the plugin's slug: lowercase letters, digits and hyphens. AnvilPress reads `plugins/` when it starts (`PLUGINS_PATHS` lists other folders, separated by commas; the first one wins when two hold the same slug). A plugin that can't be loaded — a broken manifest, a module that isn't WebAssembly, a newer plugin API, a hook it lists but doesn't export — is left out and logged, and the site works without it. Installed plugins start turned off.
+
+## `plugin.toml`
+
+```toml
+name = "Reading time"
+version = "1.0.0"
+api = 1                                   # the plugin API it was written for
+description = "Shows how long a post takes to read."
+author = "Jane Doe"
+license = "MIT"
+homepage = "https://example.com/reading-time"
+
+[permissions]
+content = ["read"]                        # read published posts and pages
+storage = true                            # keep values of its own
+http = ["api.example.com", "*.example.org"]
+
+[[hook]]
+name = "post.after_content"
+
+[[hook]]
+name = "post.published"
+priority = 20                             # lower runs earlier; 10 by default
+```
+
+`name`, `version` and `api` are required. Unknown fields are refused, so a misspelled permission fails loudly rather than silently.
+
+## Permissions
+
+A plugin may always read its own settings and write to the log. Everything else is off unless the manifest asks for it, and an admin confirms the list before turning the plugin on:
+
+| Permission | What it allows |
+| --- | --- |
+| `content = ["read"]` | `content_get`: published posts and pages, as the site shows them |
+| `storage = true` | `storage_get`, `storage_set`, `storage_delete`: values of its own, up to 1,000 keys of up to 64 KB of JSON each |
+| `http = ["api.example.com", "*.example.org"]` | `http_fetch` to these host names; `*.` stands for any subdomain, not the domain itself |
+
+A plugin has no file system, no environment, no clock beyond what the host functions give, and no way to write posts or pages: it changes content only through filters.
+
+## Functions a plugin exports
+
+For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)).
+
+## Host functions
+
+AnvilPress offers these functions in the `extism:host/user` module. Each takes one JSON value and answers `{"ok": …}`, or `{"error": "…"}` when something the plugin can handle went wrong (a network failure, a full storage). Calling one without the permission it needs stops the plugin's call: the plugin is skipped as if it had failed.
+
+| Function | Takes | Answers with |
+| --- | --- | --- |
+| `log` | `{"level": "debug" \| "info" \| "warn" \| "error", "message": "…"}` | `null`; the message goes to the application's log, under the plugin's slug |
+| `setting_get` | `{"key": "…"}` | The setting's value, or `null` |
+| `content_get` | `{"kind": "post" \| "page", "id": 12}`, or `{"kind": "post", "slug": "…"}` | An Entry, or `null` when the site doesn't show it |
+| `storage_get` | `{"key": "…"}` | The stored value, or `null` |
+| `storage_set` | `{"key": "…", "value": …}` | `null` |
+| `storage_delete` | `{"key": "…"}` | `null` |
+| `http_fetch` | `{"method": "GET", "url": "https://…", "headers": {…}, "body": "…"}`; only `url` is required | `{"status": 200, "headers": {…}, "body": "…"}` |
+
+`http_fetch` sends `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE` over `http` or `https` to the allowed hosts only — never to an IP address or an address with credentials — and doesn't follow redirects: the plugin gets the `3xx` and its `Location`, and a request there is checked like any other. Request and response bodies are text of up to 1 MB.
+
+## Limits
+
+Each call into a plugin runs under limits an admin sets for the whole site:
+
+| Limit | Default | Setting |
+| --- | --- | --- |
+| Time for one call, host functions included | 1 second | `PLUGIN_TIMEOUT_MS` |
+| Memory of one instance | 32 MB | `PLUGIN_MEMORY_MB` |
+| Calls in a row that may fail before the plugin is turned off | 5 | `PLUGIN_MAX_FAILURES` |
+
+An answer is read up to 4 MB. A call that runs out of time or memory, traps (a panic in Rust), asks for what it may not, or answers what its hook doesn't accept, fails: the hook goes on without it, and the instance it ran on is thrown away. When a plugin's calls fail as many times in a row as the limit allows, it is turned off and the activity log says so (`plugin.failed`). Up to four calls into the same plugin run at once.
 
 ## Actions and filters
 

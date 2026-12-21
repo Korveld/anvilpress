@@ -1,0 +1,350 @@
+//! WebAssembly plugins, run with Extism. A plugin is a folder `plugins/{slug}/` with a manifest, `plugin.toml`, and
+//! its module, `plugin.wasm`; folders are read when the application starts, and one that can't be loaded is left out
+//! and reported, never stopping the site.
+//!
+//! A plugin takes part through hooks (`support::hooks`): for each hook its manifest lists it exports a function of the
+//! same name (`content.render` → `content_render`) that gets the hook's JSON and answers with JSON. A turned-on
+//! plugin's functions are hooks' handlers under the owner `plugin:{slug}`. Every call runs under the plugin's limits
+//! (`runtime`), and a plugin whose calls fail too many times in a row is turned off.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, RwLock};
+
+use laravel::container::Registrar;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+mod host;
+pub mod manifest;
+pub mod runtime;
+
+use manifest::{MAX_MANIFEST_BYTES, Manifest, ManifestError, Subscription};
+use runtime::{Identity, Limits, Runtime};
+
+use crate::support::hooks::{self, Handler, Hooks, Reply};
+use crate::support::{activity, page_cache};
+
+/// A module larger than this isn't loaded...
+const MAX_WASM_BYTES: u64 = 32 * 1024 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum PluginError {
+    #[error("{0:?} isn't a plugin's folder name: use lowercase letters, digits and hyphens")]
+    InvalidSlug(String),
+    #[error("there is no plugin.toml")]
+    NoManifest,
+    #[error("there is no plugin.wasm")]
+    NoModule,
+    #[error("{0} is too large")]
+    TooLarge(&'static str),
+    #[error(transparent)]
+    Manifest(#[from] ManifestError),
+    #[error("plugin.wasm can't be loaded: {0}")]
+    Module(String),
+    #[error("the plugin handles {hook} but exports no function {export}")]
+    MissingExport { hook: String, export: String },
+    #[error("another plugin is already installed as {0}")]
+    DuplicateSlug(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// A plugin that loaded, turned on or not...
+pub struct InstalledPlugin {
+    pub slug: String,
+    pub directory: PathBuf,
+    pub manifest: Manifest,
+    identity: Arc<Identity>,
+    runtime: Arc<Runtime>,
+    enabled: AtomicBool,
+    failures: AtomicU32,
+    max_failures: u32,
+    last_error: RwLock<Option<String>>,
+}
+
+/// A folder in a plugins folder that isn't a usable plugin, and why...
+#[derive(Debug, Clone, Serialize)]
+pub struct BrokenPlugin {
+    pub folder: String,
+    pub error: String,
+}
+
+impl InstalledPlugin {
+    /// Reads, checks and compiles the plugin in `directory`, whose folder name is its slug...
+    pub fn load(directory: &Path, limits: Limits) -> Result<Self, PluginError> {
+        let slug = directory
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if !is_slug(&slug) {
+            return Err(PluginError::InvalidSlug(slug));
+        }
+
+        let manifest = Manifest::parse(&read_limited(
+            &directory.join("plugin.toml"),
+            MAX_MANIFEST_BYTES,
+            "plugin.toml",
+            PluginError::NoManifest,
+        )?)?;
+        let wasm = read_bytes_limited(&directory.join("plugin.wasm"), MAX_WASM_BYTES)?;
+
+        let identity = Arc::new(Identity {
+            slug: slug.clone(),
+            permissions: manifest.permissions.clone(),
+            settings: RwLock::new(Map::new()),
+        });
+        let runtime = Runtime::compile(wasm, &identity, limits).map_err(PluginError::Module)?;
+        for subscription in &manifest.hooks {
+            let export = subscription.export();
+            if !runtime.exports(&export) {
+                return Err(PluginError::MissingExport {
+                    hook: subscription.name.clone(),
+                    export,
+                });
+            }
+        }
+
+        Ok(Self {
+            slug,
+            directory: directory.to_path_buf(),
+            manifest,
+            identity,
+            runtime: Arc::new(runtime),
+            enabled: AtomicBool::new(false),
+            failures: AtomicU32::new(0),
+            max_failures: limits.max_failures,
+            last_error: RwLock::new(None),
+        })
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.load(Ordering::Acquire)
+    }
+
+    /// Why its last failed call failed, until a call succeeds...
+    pub fn last_error(&self) -> Option<String> {
+        self.last_error
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// The owner of the plugin's handlers in the hooks...
+    pub fn owner(&self) -> String {
+        format!("plugin:{}", self.slug)
+    }
+
+    /// Turns the plugin on with its settings: its functions become handlers of the hooks it lists. What the site
+    /// shows changes with it, so the cached pages go.
+    pub async fn enable(self: &Arc<Self>, settings: Map<String, Value>) -> laravel::Result<()> {
+        let hooks = laravel::resolve::<Hooks>().await?;
+        hooks.remove_owner(&self.owner());
+        *self
+            .identity
+            .settings
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = settings;
+        self.failures.store(0, Ordering::Release);
+
+        for subscription in &self.manifest.hooks {
+            hooks
+                .add(
+                    &subscription.name,
+                    &self.owner(),
+                    subscription.priority,
+                    self.handler(subscription),
+                )
+                .expect("the manifest's hooks are checked when it's read");
+        }
+        self.enabled.store(true, Ordering::Release);
+
+        page_cache::flush().await
+    }
+
+    pub async fn disable(&self) -> laravel::Result<()> {
+        laravel::resolve::<Hooks>().await?.remove_owner(&self.owner());
+        self.enabled.store(false, Ordering::Release);
+
+        page_cache::flush().await
+    }
+
+    /// Replaces the settings the plugin reads, as when an admin saves them...
+    pub fn update_settings(&self, settings: Map<String, Value>) {
+        *self
+            .identity
+            .settings
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = settings;
+    }
+
+    fn handler(self: &Arc<Self>, subscription: &Subscription) -> Handler {
+        let plugin = Arc::clone(self);
+        let export = Arc::<str>::from(subscription.export());
+        let action = hooks::catalog::ACTIONS.contains(&subscription.name.as_str());
+
+        Arc::new(move |input: Value| {
+            let plugin = Arc::clone(&plugin);
+            let export = Arc::clone(&export);
+            Box::pin(async move {
+                let answer = plugin.call(&export, &input).await.and_then(|output| {
+                    if action {
+                        return Ok(Reply::Value(json!({})));
+                    }
+                    serde_json::from_slice::<Reply>(&output)
+                        .map_err(|error| format!("{export} didn't answer with a value: {error}"))
+                });
+
+                match answer {
+                    Ok(reply) => {
+                        plugin.succeeded();
+                        Ok(reply)
+                    }
+                    Err(error) => {
+                        plugin.failed(&error).await;
+                        Err(error)
+                    }
+                }
+            })
+        })
+    }
+
+    /// Calls one of the plugin's functions with a JSON value and returns what it answered...
+    pub async fn call(&self, export: &str, input: &Value) -> Result<Vec<u8>, String> {
+        let input = serde_json::to_vec(input).map_err(|error| error.to_string())?;
+
+        self.runtime.call(export, input).await
+    }
+
+    fn succeeded(&self) {
+        self.failures.store(0, Ordering::Release);
+        *self.last_error.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+
+    /// Counts a failed call; the one that reaches the limit turns the plugin off and says so in the activity log...
+    async fn failed(&self, error: &str) {
+        *self.last_error.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(error.to_owned());
+        let failures = self.failures.fetch_add(1, Ordering::AcqRel) + 1;
+        tracing::warn!(plugin = %self.slug, failures, error, "a plugin's call failed");
+
+        if failures != self.max_failures || !self.is_enabled() {
+            return;
+        }
+        if let Err(error) = self.disable().await {
+            tracing::error!(plugin = %self.slug, %error, "couldn't turn off a failing plugin");
+        }
+        tracing::error!(plugin = %self.slug, failures, "turned off a plugin that kept failing");
+        let details = json!({ "plugin": self.slug, "name": self.manifest.name, "failures": failures, "error": error });
+        if let Err(error) = activity::record("plugin.failed", None, details).await {
+            tracing::error!(%error, "couldn't log a plugin that was turned off");
+        }
+    }
+}
+
+/// Every plugin found when the application started, and the folders that aren't usable plugins...
+#[derive(Default)]
+pub struct Plugins {
+    installed: Vec<Arc<InstalledPlugin>>,
+    broken: Vec<BrokenPlugin>,
+}
+
+impl Plugins {
+    /// Reads every folder in `roots`, in order; a slug found again in a later root is reported, not replaced...
+    pub fn scan(roots: &[PathBuf], limits: Limits) -> Self {
+        let mut plugins = Self::default();
+
+        for root in roots {
+            let Ok(entries) = std::fs::read_dir(root) else {
+                continue;
+            };
+            let mut folders: Vec<PathBuf> = entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.is_dir())
+                .filter(|path| {
+                    !path
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+                })
+                .collect();
+            folders.sort();
+
+            for folder in folders {
+                let loaded =
+                    InstalledPlugin::load(&folder, limits).and_then(|plugin| match plugins.get(&plugin.slug) {
+                        Some(_) => Err(PluginError::DuplicateSlug(plugin.slug)),
+                        None => Ok(plugin),
+                    });
+                match loaded {
+                    Ok(plugin) => plugins.installed.push(Arc::new(plugin)),
+                    Err(error) => plugins.broken.push(BrokenPlugin {
+                        folder: folder.display().to_string(),
+                        error: error.to_string(),
+                    }),
+                }
+            }
+        }
+
+        plugins
+    }
+
+    pub fn installed(&self) -> &[Arc<InstalledPlugin>] {
+        &self.installed
+    }
+
+    pub fn broken(&self) -> &[BrokenPlugin] {
+        &self.broken
+    }
+
+    pub fn get(&self, slug: &str) -> Option<&Arc<InstalledPlugin>> {
+        self.installed.iter().find(|plugin| plugin.slug == slug)
+    }
+}
+
+/// Finds the installed plugins; they start turned off...
+pub fn register(app: &mut Registrar) {
+    let base_path = app.config().app.base_path.clone();
+    let config = app.config().section::<crate::config::plugins::Plugins>();
+    let roots: Vec<PathBuf> = config.paths.iter().map(|path| base_path.join(path)).collect();
+    let limits = Limits::from_config(config);
+
+    app.instance(Plugins::scan(&roots, limits));
+}
+
+/// Logs the folders that aren't usable plugins, so a broken plugin is noticed before an admin looks for it...
+pub fn report_broken(plugins: &Plugins) {
+    for broken in plugins.broken() {
+        tracing::warn!(folder = %broken.folder, error = %broken.error, "skipped a plugin that can't be loaded");
+    }
+}
+
+fn is_slug(slug: &str) -> bool {
+    !slug.is_empty()
+        && slug.len() <= 64
+        && slug
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && !slug.starts_with('-')
+}
+
+fn read_limited(path: &Path, limit: u64, name: &'static str, missing: PluginError) -> Result<String, PluginError> {
+    if !path.is_file() {
+        return Err(missing);
+    }
+    if std::fs::metadata(path)?.len() > limit {
+        return Err(PluginError::TooLarge(name));
+    }
+
+    Ok(std::fs::read_to_string(path)?)
+}
+
+fn read_bytes_limited(path: &Path, limit: u64) -> Result<Vec<u8>, PluginError> {
+    if !path.is_file() {
+        return Err(PluginError::NoModule);
+    }
+    if std::fs::metadata(path)?.len() > limit {
+        return Err(PluginError::TooLarge("plugin.wasm"));
+    }
+
+    Ok(std::fs::read(path)?)
+}

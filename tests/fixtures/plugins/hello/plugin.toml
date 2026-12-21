@@ -1,0 +1,21 @@
+name = "Hello"
+version = "1.0.0"
+api = 1
+description = "Greets readers and remembers the last post it saw published."
+author = "The AnvilPress contributors"
+license = "MIT"
+
+[permissions]
+content = ["read"]
+storage = true
+http = ["api.example.com"]
+
+[[hook]]
+name = "content.render"
+
+[[hook]]
+name = "post.published"
+
+[[hook]]
+name = "post.after_content"
+priority = 20

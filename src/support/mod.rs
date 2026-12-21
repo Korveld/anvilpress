@@ -8,6 +8,7 @@ pub mod lockout;
 pub mod markdown;
 pub mod menus;
 pub mod page_cache;
+pub mod plugins;
 pub mod search;
 pub mod seo;
 pub mod svg;

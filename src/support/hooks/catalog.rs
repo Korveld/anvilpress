@@ -34,6 +34,21 @@ pub const NAMES: &[&str] = &[
     PageAfterContent::NAME,
 ];
 
+/// The hooks that are actions; the rest are filters...
+pub const ACTIONS: &[&str] = &[
+    PostSaved::NAME,
+    PostPublished::NAME,
+    PostTrashed::NAME,
+    PostRestored::NAME,
+    PostDeleted::NAME,
+    PageSaved::NAME,
+    PagePublished::NAME,
+    PageTrashed::NAME,
+    PageRestored::NAME,
+    PageDeleted::NAME,
+    MediaUploaded::NAME,
+];
+
 /// Plain text sent back by a filter is kept within this many characters...
 const MAX_TEXT: usize = 1_000;
 

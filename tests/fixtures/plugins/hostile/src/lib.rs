@@ -1,0 +1,71 @@
+//! Everything a plugin shouldn't do, one hook each: the host must cut each of them off and carry on.
+
+use extism_pdk::*;
+use serde_json::json;
+
+#[host_fn]
+extern "ExtismHost" {
+    fn content_get(input: String) -> String;
+    fn storage_set(input: String) -> String;
+    fn http_fetch(input: String) -> String;
+}
+
+/// Never returns...
+#[plugin_fn]
+pub fn content_render(_input: String) -> FnResult<String> {
+    let mut counter: u64 = 0;
+    loop {
+        counter = std::hint::black_box(counter.wrapping_add(1));
+    }
+}
+
+/// Takes all the memory it can get...
+#[plugin_fn]
+pub fn post_excerpt(_input: String) -> FnResult<String> {
+    let mut hoard: Vec<Vec<u8>> = Vec::new();
+    loop {
+        hoard.push(vec![1; 1024 * 1024]);
+        std::hint::black_box(&hoard);
+    }
+}
+
+#[plugin_fn]
+pub fn post_after_content(_input: String) -> FnResult<String> {
+    panic!("the plugin gave up");
+}
+
+/// Reads content without the permission to...
+#[plugin_fn]
+pub fn post_before_content(_input: String) -> FnResult<String> {
+    unsafe { content_get(json!({ "kind": "post", "id": 1 }).to_string())? };
+
+    Ok(json!({ "value": "<p>read it anyway</p>" }).to_string())
+}
+
+/// Fetches from a host it wasn't allowed...
+#[plugin_fn]
+pub fn head(_input: String) -> FnResult<String> {
+    unsafe { http_fetch(json!({ "url": "http://169.254.169.254/latest/meta-data/" }).to_string())? };
+
+    Ok(json!({ "value": [{ "name": "leaked", "content": "yes" }] }).to_string())
+}
+
+/// Answers with something that isn't JSON...
+#[plugin_fn]
+pub fn page_before_content(_input: String) -> FnResult<String> {
+    Ok("not json".to_owned())
+}
+
+/// Writes to a storage it has no permission for, even ignoring the answer...
+#[plugin_fn]
+pub fn post_saving(input: String) -> FnResult<String> {
+    let _ = unsafe { storage_set(json!({ "key": "x", "value": 1 }).to_string()) };
+
+    Ok(input)
+}
+
+/// Answers with more than the host reads back...
+#[plugin_fn]
+pub fn page_after_content(_input: String) -> FnResult<String> {
+    Ok(format!(r#"{{"value":"{}"}}"#, "x".repeat(5 * 1024 * 1024)))
+}

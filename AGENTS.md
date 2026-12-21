@@ -15,6 +15,7 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - `database/migrations/` — Database migrations.
 - `resources/views/` — MiniJinja views: admin panel layouts, pages, components (macros) and htmx fragments, and the error pages that hand over to the theme.
 - `themes/{slug}/` — Public site themes: `theme.toml`, `views/`, `assets/`, `screenshot.png`. `anvil` is the base theme. `docs/themes.md` is the guide for theme authors: keep it in step when templates get new data or functions.
+- `plugins/{slug}/` — Installed plugins: `plugin.toml` and `plugin.wasm` (none ship with the core). `docs/plugins.md` is the guide for plugin authors: keep it in step with hooks, host functions and limits.
 - `resources/js/pages/` — Inertia React page components (the content editor only).
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
@@ -64,6 +65,13 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - `support::hooks` is the registry of actions and filters that plugins (and the core) take part through, like WordPress's; `support::hooks::catalog` lists every hook with its value, context or payload. The catalog is a public interface under the plugin exception: describe every hook in `docs/plugins.md`, and change a name or a shape only with `hooks::API_VERSION`. Handlers exchange JSON; one that fails or returns what its hook doesn't accept is skipped and logged, never breaking the request, and what they return is checked like input from the admin (`Filter::accept`, HTML through `hooks::clean`).
 - Actions come from model events (`listeners/hooks.rs`), so any new place that saves a post, a page or a file tells them without more code; a write that dispatches no events must dispatch the action itself.
 - Content reaches the site, the feed and the preview through `hooks::render_content`, a post's summary through `hooks::excerpt`, a public page's extra meta tags through `hooks::head(template.kind(), id)`, and the slots around content through `hooks::content_slots` and `.with_value(hooks::SLOTS, …)`; themes show slots with `{{ hook("…") }}` (`docs/themes.md`). Saving from the editor passes `post.saving` / `page.saving` before the slug is made, and a refusal is a validation error.
+
+## Plugins
+
+- Plugins are WebAssembly modules run with Extism (`support::plugins`): a folder `plugins/{slug}/` with `plugin.toml` (`manifest.rs`: the plugin API version, permissions, the hooks it handles) and `plugin.wasm`, read when the application starts (`PLUGINS_PATHS`) like themes; one that can't be loaded is reported, never fatal. A turned-on plugin's exports (`content.render` → `content_render`) are hooks' handlers under the owner `plugin:{slug}`; `InstalledPlugin::enable` / `disable` change that at runtime and retire the cached pages.
+- `runtime.rs` runs calls on the blocking pool (`task::spawn_blocking`, which keeps the application's context) under the plugin's time and memory limits (`config::plugins`), and throws away an instance a call failed on. Too many failed calls in a row turn the plugin off, with a `plugin.failed` entry in the activity log.
+- Host functions (`host.rs`) are a public interface like the hooks: describe each in `docs/plugins.md`. Each takes and answers JSON, checks the permission it needs first (`HostError::Denied` traps the call), runs async work with `block_on`, and keeps to its limits (keys, sizes, the call's deadline). Plugins never get the file system, WASI or Extism's own HTTP (it follows redirects past the host allowlist): `http_fetch` goes through the framework's client without redirects, to allowed host names only.
+- `tests/plugins.rs` builds the fixture plugins in `tests/fixtures/plugins/` (a workspace of their own, `wasm32-unknown-unknown`, which `rust-toolchain.toml` installs) and loads them from a temporary folder: `hello` uses every host function, `hostile` does everything a plugin shouldn't. A new limit or host function needs a case in each.
 
 ## Security
 

@@ -1,0 +1,284 @@
+//! `plugin.toml`: what a plugin is, which version of the plugin API it was written for, what it may do and which
+//! hooks it handles. The manifest is a public interface (`docs/plugins.md`), so unknown fields are refused rather than
+//! ignored: a typo in a permission must not pass silently.
+
+use serde::{Deserialize, Serialize};
+
+use crate::support::hooks::{self, DEFAULT_PRIORITY};
+
+/// A manifest is read whole; anything longer isn't one...
+pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub name: String,
+    pub version: String,
+    /// The version of the plugin API the plugin was written for...
+    pub api: u32,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub license: String,
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub permissions: Permissions,
+    #[serde(default, rename = "hook")]
+    pub hooks: Vec<Subscription>,
+}
+
+/// What a plugin may reach beyond its own settings and log. Nothing unless asked for, and an admin confirms the list
+/// before the plugin is turned on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Permissions {
+    /// `["read"]` to read published posts and pages...
+    #[serde(default)]
+    pub content: Vec<ContentAccess>,
+    /// Its own key-value storage...
+    #[serde(default)]
+    pub storage: bool,
+    /// Hosts it may send HTTP requests to: `api.example.com`, or `*.example.com` for its subdomains...
+    #[serde(default)]
+    pub http: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentAccess {
+    Read,
+}
+
+impl Permissions {
+    pub fn reads_content(&self) -> bool {
+        self.content.contains(&ContentAccess::Read)
+    }
+
+    /// The permissions as an admin confirms them: `content:read`, `storage`, `http:api.example.com`...
+    pub fn list(&self) -> Vec<String> {
+        let mut list = Vec::new();
+        if self.reads_content() {
+            list.push("content:read".to_owned());
+        }
+        if self.storage {
+            list.push("storage".to_owned());
+        }
+        list.extend(self.http.iter().map(|host| format!("http:{host}")));
+        list
+    }
+
+    /// Whether the plugin may send a request to `host` (lowercase, without a port)...
+    pub fn allows_host(&self, host: &str) -> bool {
+        self.http.iter().any(|allowed| match allowed.strip_prefix("*.") {
+            Some(domain) => host
+                .strip_suffix(domain)
+                .is_some_and(|rest| rest.ends_with('.') && rest.len() > 1),
+            None => host == allowed,
+        })
+    }
+}
+
+/// A hook the plugin handles, by the function it exports for it...
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subscription {
+    pub name: String,
+    #[serde(default = "default_priority")]
+    pub priority: i32,
+}
+
+fn default_priority() -> i32 {
+    DEFAULT_PRIORITY
+}
+
+impl Subscription {
+    /// The function the plugin exports for this hook: its name with `_` for `.`, such as `content_render`...
+    pub fn export(&self) -> String {
+        self.name.replace('.', "_")
+    }
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ManifestError {
+    #[error("plugin.toml can't be read: {0}")]
+    Syntax(String),
+    #[error("the plugin's name is empty")]
+    NoName,
+    #[error("the plugin's version is empty")]
+    NoVersion,
+    #[error("the plugin is written for version {0} of the plugin API; this AnvilPress speaks version {api}", api = hooks::API_VERSION)]
+    UnsupportedApi(u32),
+    #[error("there is no hook called {0}")]
+    UnknownHook(String),
+    #[error("the hook {0} is listed twice")]
+    DuplicateHook(String),
+    #[error("{0:?} isn't a host name the plugin may be allowed (use a name such as api.example.com or *.example.com)")]
+    InvalidHost(String),
+}
+
+impl Manifest {
+    pub fn parse(source: &str) -> Result<Self, ManifestError> {
+        let manifest: Self =
+            toml::from_str(source).map_err(|error| ManifestError::Syntax(error.message().to_owned()))?;
+        manifest.check()?;
+
+        Ok(manifest)
+    }
+
+    fn check(&self) -> Result<(), ManifestError> {
+        if self.name.trim().is_empty() {
+            return Err(ManifestError::NoName);
+        }
+        if self.version.trim().is_empty() {
+            return Err(ManifestError::NoVersion);
+        }
+        if self.api != hooks::API_VERSION {
+            return Err(ManifestError::UnsupportedApi(self.api));
+        }
+
+        let mut seen = Vec::new();
+        for subscription in &self.hooks {
+            if !hooks::catalog::NAMES.contains(&subscription.name.as_str()) {
+                return Err(ManifestError::UnknownHook(subscription.name.clone()));
+            }
+            if seen.contains(&&subscription.name) {
+                return Err(ManifestError::DuplicateHook(subscription.name.clone()));
+            }
+            seen.push(&subscription.name);
+        }
+
+        for host in &self.permissions.http {
+            if !is_host_pattern(host) {
+                return Err(ManifestError::InvalidHost(host.clone()));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+/// A lowercase host name of two labels or more, optionally `*.` before it; no ports, paths, addresses or wildcards
+/// elsewhere...
+fn is_host_pattern(pattern: &str) -> bool {
+    let host = pattern.strip_prefix("*.").unwrap_or(pattern);
+    let labels: Vec<&str> = host.split('.').collect();
+
+    host.len() <= 253
+        && labels.len() >= 2
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+        && !labels
+            .last()
+            .is_some_and(|tld| tld.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MINIMAL: &str = "name = \"Hello\"\nversion = \"1.0.0\"\napi = 1\n";
+
+    #[test]
+    fn a_minimal_manifest_asks_for_nothing() {
+        let manifest = Manifest::parse(MINIMAL).unwrap();
+
+        assert_eq!(manifest.permissions, Permissions::default());
+        assert!(manifest.permissions.list().is_empty());
+        assert!(manifest.hooks.is_empty());
+    }
+
+    #[test]
+    fn hooks_and_permissions_are_read() {
+        let manifest = Manifest::parse(&format!(
+            "{MINIMAL}[permissions]\ncontent = [\"read\"]\nstorage = true\nhttp = [\"api.example.com\", \"*.example.org\"]\n\
+             [[hook]]\nname = \"content.render\"\n[[hook]]\nname = \"post.published\"\npriority = 5\n"
+        ))
+        .unwrap();
+
+        assert_eq!(
+            manifest.permissions.list(),
+            ["content:read", "storage", "http:api.example.com", "http:*.example.org"]
+        );
+        assert_eq!(manifest.hooks[0].export(), "content_render");
+        assert_eq!(manifest.hooks[0].priority, DEFAULT_PRIORITY);
+        assert_eq!(manifest.hooks[1].priority, 5);
+    }
+
+    #[test]
+    fn mistakes_are_refused() {
+        let cases = [
+            ("version = \"1\"\napi = 1\n", "missing field `name`"),
+            ("name = \" \"\nversion = \"1\"\napi = 1\n", "name is empty"),
+            (
+                "name = \"x\"\nversion = \"1\"\napi = 2\n",
+                "version 2 of the plugin API",
+            ),
+            (&format!("{MINIMAL}color = \"red\"\n"), "unknown field `color`"),
+            (
+                &format!("{MINIMAL}[permissions]\nfiles = true\n"),
+                "unknown field `files`",
+            ),
+            (
+                &format!("{MINIMAL}[permissions]\ncontent = [\"write\"]\n"),
+                "unknown variant `write`",
+            ),
+            (
+                &format!("{MINIMAL}[[hook]]\nname = \"post.exploded\"\n"),
+                "no hook called post.exploded",
+            ),
+            (
+                &format!("{MINIMAL}[[hook]]\nname = \"head\"\n[[hook]]\nname = \"head\"\n"),
+                "listed twice",
+            ),
+        ];
+        for (source, expected) in cases {
+            let error = Manifest::parse(source).unwrap_err().to_string();
+            assert!(error.contains(expected), "{source:?}: {error}");
+        }
+
+        for host in [
+            "*",
+            "*.com",
+            "localhost",
+            "127.0.0.1",
+            "API.example.com",
+            "example.com:8080",
+            "a.*.com",
+            "https://x.com",
+            "-a.com",
+        ] {
+            let source = format!("{MINIMAL}[permissions]\nhttp = [\"{host}\"]\n");
+            assert_eq!(
+                Manifest::parse(&source).unwrap_err(),
+                ManifestError::InvalidHost(host.to_owned()),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn hosts_match_exactly_or_as_subdomains() {
+        let permissions = Permissions {
+            http: vec!["api.example.com".to_owned(), "*.example.org".to_owned()],
+            ..Permissions::default()
+        };
+
+        assert!(permissions.allows_host("api.example.com"));
+        assert!(!permissions.allows_host("example.com"));
+        assert!(!permissions.allows_host("evil-api.example.com"));
+        assert!(permissions.allows_host("cdn.example.org"));
+        assert!(permissions.allows_host("a.b.example.org"));
+        assert!(!permissions.allows_host("example.org"));
+        assert!(!permissions.allows_host("badexample.org"));
+    }
+}

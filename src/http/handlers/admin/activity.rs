@@ -46,7 +46,7 @@ const AREAS: [(&str, &str); 8] = [
     ("menus", "Menus"),
     ("users", "Users"),
     ("sign_ins", "Sign-ins"),
-    ("site", "Settings and themes"),
+    ("site", "Settings, themes and plugins"),
 ];
 
 impl Area {
@@ -59,7 +59,7 @@ impl Area {
             Area::Menus => &["menu."],
             Area::Users => &["user."],
             Area::SignIns => &["login.", "logout"],
-            Area::Site => &["settings.", "theme.", "page_cache."],
+            Area::Site => &["settings.", "theme.", "page_cache.", "plugin."],
         };
 
         prefixes
@@ -249,6 +249,7 @@ fn summary(action: &str) -> String {
         "logout" => "Signed out",
         "settings.updated" => "Changed the settings",
         "theme.activated" => "Activated a theme",
+        "plugin.failed" => "Turned off a plugin that kept failing",
         "page_cache.cleared" => "Cleared the cached pages",
         "user.role_changed" => "Changed a user's role",
         "user.password_changed" => "Changed a user's password",
@@ -313,6 +314,18 @@ fn details(details: &Value, settings: &SiteSettings) -> Vec<String> {
         && let Ok(moment) = settings.format_moment(at)
     {
         lines.push(format!("For {moment}"));
+    }
+    if let (Some(name), Some(plugin)) = (details.get("name"), details.get("plugin")) {
+        lines.push(format!("Plugin: {} ({})", text(name), text(plugin)));
+    }
+    if let Some(failures) = details.get("failures") {
+        lines.push(format!("Failed calls in a row: {}", text(failures)));
+    }
+    if let Some(error) = details.get("error") {
+        lines.push(format!(
+            "Last error: {}",
+            text(error).chars().take(200).collect::<String>()
+        ));
     }
     if let Some(remaining) = details.get("remaining") {
         lines.push(format!("Recovery codes left: {}", text(remaining)));

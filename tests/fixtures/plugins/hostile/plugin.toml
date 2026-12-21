@@ -1,0 +1,31 @@
+name = "Hostile"
+version = "6.6.6"
+api = 1
+description = "Everything a plugin shouldn't do."
+
+[permissions]
+http = ["api.example.com"]
+
+[[hook]]
+name = "content.render"
+
+[[hook]]
+name = "post.excerpt"
+
+[[hook]]
+name = "post.after_content"
+
+[[hook]]
+name = "post.before_content"
+
+[[hook]]
+name = "head"
+
+[[hook]]
+name = "page.before_content"
+
+[[hook]]
+name = "page.after_content"
+
+[[hook]]
+name = "post.saving"

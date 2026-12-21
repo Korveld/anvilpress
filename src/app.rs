@@ -9,6 +9,7 @@ use crate::http::middleware::{HandleInertiaRequests, example_middleware, securit
 use crate::models::User;
 use crate::routes;
 use crate::support::hooks::{self, Hooks};
+use crate::support::plugins::{self, Plugins};
 use crate::support::themes::{self, Themes};
 
 laravel::db::migrations!(fn migrations = "database/migrations");
@@ -29,10 +30,12 @@ pub fn configure() -> ApplicationBuilder {
             // `Password` already rejects anything longer...
             app.instance(PasswordRule::min(12));
             app.instance(Hooks::default());
+            plugins::register(app);
             themes::register(app);
         })
         .booted(async |app| {
             themes::report_broken(&*app.resolve::<Themes>().await?);
+            plugins::report_broken(&*app.resolve::<Plugins>().await?);
 
             laravel::Result::Ok(())
         })
