@@ -70,6 +70,11 @@ pub fn routes(route: &mut Router) {
                 route.delete("/cached-pages", admin::cached_pages::destroy);
                 route.get("/activity", admin::activity::index);
                 route.get("/styleguide", admin::styleguide::show);
+                route.get("/plugins", admin::plugins::index);
+                route.post("/plugins/{plugin}/activation", admin::plugin_activations::store);
+                route.delete("/plugins/{plugin}/activation", admin::plugin_activations::destroy);
+                route.get("/plugins/{plugin}/settings", admin::plugin_settings::edit);
+                route.put("/plugins/{plugin}/settings", admin::plugin_settings::update);
                 route.get("/themes", admin::themes::index);
                 route.post("/themes/{theme}/activation", admin::theme_activations::store);
                 route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);

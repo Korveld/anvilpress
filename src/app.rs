@@ -35,7 +35,12 @@ pub fn configure() -> ApplicationBuilder {
         })
         .booted(async |app| {
             themes::report_broken(&*app.resolve::<Themes>().await?);
-            plugins::report_broken(&*app.resolve::<Plugins>().await?);
+            let installed = app.resolve::<Plugins>().await?;
+            plugins::report_broken(&installed);
+            // A database that isn't there yet (a fresh install before `migrate`) mustn't stop the application...
+            if let Err(error) = plugins::restore(&installed).await {
+                tracing::error!(%error, "couldn't turn on the plugins that were on");
+            }
 
             laravel::Result::Ok(())
         })

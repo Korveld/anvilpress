@@ -48,6 +48,11 @@ const TABLE: &[(&str, &str, [Outcome; 4])] = &[
     ("DELETE", "/admin/cached-pages", [SignIn, No, No, Yes]),
     ("GET", "/admin/activity", [SignIn, No, No, Yes]),
     ("GET", "/admin/styleguide", [SignIn, Yes, Yes, Yes]),
+    ("GET", "/admin/plugins", [SignIn, No, No, Yes]),
+    ("POST", "/admin/plugins/{plugin}/activation", [SignIn, No, No, Yes]),
+    ("DELETE", "/admin/plugins/{plugin}/activation", [SignIn, No, No, Yes]),
+    ("GET", "/admin/plugins/{plugin}/settings", [SignIn, No, No, Yes]),
+    ("PUT", "/admin/plugins/{plugin}/settings", [SignIn, No, No, Yes]),
     ("GET", "/admin/themes", [SignIn, No, No, Yes]),
     ("POST", "/admin/themes/{theme}/activation", [SignIn, No, No, Yes]),
     ("GET", "/admin/themes/{theme}/screenshot", [SignIn, No, No, Yes]),
@@ -169,6 +174,7 @@ impl Things {
             .replace("{media_folder}", &self.folder.id.to_string())
             .replace("{user}", &self.user.id.to_string())
             .replace("{theme}", "anvil")
+            .replace("{plugin}", "greeter")
     }
 }
 

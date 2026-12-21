@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::fields::{self, Field};
 use crate::support::hooks::{self, DEFAULT_PRIORITY};
 
 /// A manifest is read whole; anything longer isn't one...
@@ -28,6 +29,9 @@ pub struct Manifest {
     pub permissions: Permissions,
     #[serde(default, rename = "hook")]
     pub hooks: Vec<Subscription>,
+    /// What an admin sets for the plugin, read with `setting_get`...
+    #[serde(default, rename = "setting")]
+    pub settings: Vec<Field>,
 }
 
 /// What a plugin may reach beyond its own settings and log. Nothing unless asked for, and an admin confirms the list
@@ -117,6 +121,8 @@ pub enum ManifestError {
     DuplicateHook(String),
     #[error("{0:?} isn't a host name the plugin may be allowed (use a name such as api.example.com or *.example.com)")]
     InvalidHost(String),
+    #[error("its settings: {0}")]
+    InvalidSettings(String),
 }
 
 impl Manifest {
@@ -156,7 +162,7 @@ impl Manifest {
             }
         }
 
-        Ok(())
+        fields::check_all(&self.settings).map_err(ManifestError::InvalidSettings)
     }
 }
 

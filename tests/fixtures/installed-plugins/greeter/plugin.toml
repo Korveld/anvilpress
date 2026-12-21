@@ -1,0 +1,55 @@
+name = "Greeter"
+version = "1.2.0"
+api = 1
+description = "Greets readers instead of the post."
+author = "The AnvilPress contributors"
+license = "MIT"
+homepage = "https://example.com/greeter"
+
+[permissions]
+content = ["read"]
+storage = true
+http = ["api.example.com"]
+
+[[hook]]
+name = "content.render"
+
+[[setting]]
+key = "greeting"
+label = "Greeting"
+type = "string"
+default = "Hello"
+max_length = 40
+required = true
+
+[[setting]]
+key = "words_per_minute"
+label = "Words per minute"
+type = "number"
+default = 200
+min = 50
+max = 1000
+
+[[setting]]
+key = "signature"
+label = "Signature"
+type = "text"
+description = "Shown below the greeting."
+
+[[setting]]
+key = "loud"
+label = "Shout the greeting"
+type = "boolean"
+
+[[setting]]
+key = "tone"
+label = "Tone"
+type = "select"
+default = "warm"
+options = [{ value = "warm", label = "Warm" }, { value = "formal", label = "Formal" }]
+
+[[setting]]
+key = "api_key"
+label = "API key"
+type = "string"
+secret = true

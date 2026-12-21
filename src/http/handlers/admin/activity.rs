@@ -8,8 +8,8 @@ use laravel::view::View;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::http::handlers::admin::{categories, media, menus, pages, posts, tags, users};
-use crate::models::{Activity, ActivityPolicy, Category, Media, Menu, Page, Post, SiteSettings, Tag, User};
+use crate::http::handlers::admin::{categories, media, menus, pages, plugins, posts, tags, users};
+use crate::models::{Activity, ActivityPolicy, Category, Media, Menu, Page, Plugin, Post, SiteSettings, Tag, User};
 use crate::support::activity;
 
 #[laravel::query]
@@ -217,6 +217,13 @@ async fn alive_subjects(entries: &[Activity]) -> laravel::Result<HashSet<(String
                 .iter()
                 .map(|it| it.id)
                 .collect(),
+            "plugin" => Plugin::query()
+                .filter(Plugin::id.is_in(&ids))
+                .get()
+                .await?
+                .iter()
+                .map(|it| it.id)
+                .collect(),
             _ => Vec::new(),
         };
         alive.extend(found.into_iter().map(|id| (kind.to_owned(), id)));
@@ -234,6 +241,7 @@ fn admin_url(kind: &str, id: u64) -> laravel::Result<Option<String>> {
         "media" => route!(media::show, id)?,
         "menu" => route!(menus::edit, id)?,
         "user" => route!(users::edit, id)?,
+        "plugin" => route!(plugins::index)?,
         _ => return Ok(None),
     }))
 }
@@ -250,6 +258,9 @@ fn summary(action: &str) -> String {
         "settings.updated" => "Changed the settings",
         "theme.activated" => "Activated a theme",
         "plugin.failed" => "Turned off a plugin that kept failing",
+        "plugin.enabled" => "Turned on a plugin",
+        "plugin.disabled" => "Turned off a plugin",
+        "plugin.settings_updated" => "Changed a plugin's settings",
         "page_cache.cleared" => "Cleared the cached pages",
         "user.role_changed" => "Changed a user's role",
         "user.password_changed" => "Changed a user's password",
@@ -317,6 +328,17 @@ fn details(details: &Value, settings: &SiteSettings) -> Vec<String> {
     }
     if let (Some(name), Some(plugin)) = (details.get("name"), details.get("plugin")) {
         lines.push(format!("Plugin: {} ({})", text(name), text(plugin)));
+    }
+    if let Some(Value::Array(permissions)) = details.get("permissions") {
+        let permissions: Vec<String> = permissions.iter().map(text).collect();
+        lines.push(format!(
+            "Permissions: {}",
+            if permissions.is_empty() {
+                "none".to_owned()
+            } else {
+                permissions.join(", ")
+            }
+        ));
     }
     if let Some(failures) = details.get("failures") {
         lines.push(format!("Failed calls in a row: {}", text(failures)));

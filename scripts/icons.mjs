@@ -23,6 +23,7 @@ const icons = [
     'paintbrush',
     'palette',
     'pencil-line',
+    'plug',
     'plus',
     'search',
     'settings',

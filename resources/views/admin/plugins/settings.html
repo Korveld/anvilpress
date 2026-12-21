@@ -1,0 +1,35 @@
+{% extends "admin.layouts.app" %}
+
+{% block title %}{{ name }} settings{% endblock %}
+
+{% block content %}
+    <p class="text-sm"><a href="{{ route("plugins::index") }}" class="text-fg-secondary hover:text-fg">Plugins</a> <span aria-hidden="true" class="text-fg-muted">/</span> <span class="text-fg">{{ name }}</span></p>
+
+    <form method="POST" action="{{ route("plugin_settings::update", slug) }}" class="max-w-2xl space-y-6">
+        {{ csrf_field() }}
+        <input type="hidden" name="_method" value="PUT">
+
+        {% call ui.card(name ~ " settings") %}
+            <div class="space-y-5">
+                {%- for field in fields %}
+                    {%- set field_name = "settings[" ~ field.key ~ "]" %}
+                    {%- set message = error("settings." ~ field.key) %}
+                    {%- set hint = "Saved. Leave it empty to keep it." if field.saved else (field.description or none) %}
+                    {%- if field.type == "boolean" %}
+                        {{ ui.checkbox(field_name, field.label, checked=field.value, hint=field.description or none) }}
+                    {%- elif field.type == "select" %}
+                        {{ ui.select(field_name, field.label, field.options, selected=field.value, hint=hint, error_message=message) }}
+                    {%- elif field.type == "text" %}
+                        {{ ui.textarea(field_name, field.label, value=field.value, rows=4, hint=hint, error_message=message, attrs={"maxlength": field.max_length or 10000}) }}
+                    {%- elif field.type == "number" %}
+                        {{ ui.input(field_name, field.label, value=field.value, type="number", hint=hint, error_message=message, attrs={"min": field.min, "max": field.max, "step": "any", "required": field.required, "class": "max-w-40"}) }}
+                    {%- else %}
+                        {{ ui.input(field_name, field.label, value=field.value, type="password" if field.secret else "text", hint=hint, error_message=message, attrs={"maxlength": field.max_length or 255, "required": field.required and not field.saved, "autocomplete": "off" if field.secret else none}) }}
+                    {%- endif %}
+                {%- endfor %}
+            </div>
+        {% endcall %}
+
+        <div class="flex justify-end">{{ ui.button("Save settings", "primary", attrs={"type": "submit"}) }}</div>
+    </form>
+{% endblock %}

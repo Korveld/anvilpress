@@ -1,6 +1,6 @@
 # Plugins
 
-AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. This guide grows with the plugin system; the admin page for plugins comes next.
+AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. This guide grows with the plugin system.
 
 The manifest, the host functions, the hooks and the shape of their data are a public interface covered by the plugin exception (`LICENSE-EXCEPTION.md`). They change only with a new version of the plugin API, which is now **1**.
 
@@ -12,7 +12,15 @@ plugins/reading-time/
 └── plugin.wasm    the module
 ```
 
-The folder's name is the plugin's slug: lowercase letters, digits and hyphens. AnvilPress reads `plugins/` when it starts (`PLUGINS_PATHS` lists other folders, separated by commas; the first one wins when two hold the same slug). A plugin that can't be loaded — a broken manifest, a module that isn't WebAssembly, a newer plugin API, a hook it lists but doesn't export — is left out and logged, and the site works without it. Installed plugins start turned off.
+The folder's name is the plugin's slug: lowercase letters, digits and hyphens. AnvilPress reads `plugins/` when it starts (`PLUGINS_PATHS` lists other folders, separated by commas; the first one wins when two hold the same slug), so a new or updated plugin shows up after a restart. A plugin that can't be loaded — a broken manifest, a module that isn't WebAssembly, a newer plugin API, a hook it lists but doesn't export — is left out, logged and listed on the plugins page, and the site works without it.
+
+## Turning plugins on
+
+Admins manage plugins in **Plugins** (`/admin/plugins`); other roles don't see it. A new plugin is off. **Turn on** shows what the plugin may reach beyond its settings and the log, and turns it on once the admin confirms that list. A plugin that's on takes part from the next request, and the cached pages are cleared; **Turn off** stops it at once and keeps its settings and storage.
+
+When a plugin is updated and its manifest asks for a permission the admin didn't confirm, it stays off after the restart and the page marks it **Needs your approval**, with the new permission flagged, until an admin turns it on again. A plugin turned off for failing too often is marked **Turned off after failing**, with its last error, and stays off after a restart until an admin turns it on.
+
+Turning plugins on and off, and saving their settings, is recorded in the activity log. Plugins that are on are turned on again when the application starts; other running processes of the same site (a second web server, a queue worker) pick up a change when they restart.
 
 ## `plugin.toml`
 
@@ -36,9 +44,35 @@ name = "post.after_content"
 [[hook]]
 name = "post.published"
 priority = 20                             # lower runs earlier; 10 by default
+
+[[setting]]
+key = "words_per_minute"
+label = "Words per minute"
+type = "number"
+default = 200
+min = 50
+max = 1000
 ```
 
 `name`, `version` and `api` are required. Unknown fields are refused, so a misspelled permission fails loudly rather than silently.
+
+## Settings
+
+Each `[[setting]]` is a field of the plugin's settings form, which admins open with **Settings** on the plugins page. The plugin reads the values with `setting_get` (`settings::get` in the SDK): what an admin saved, or the field's `default`, or nothing. A plugin that's on reads new values from the next call.
+
+| Key | |
+| --- | --- |
+| `key` | Lowercase letters, digits and `_`, starting with a letter; what the plugin asks `setting_get` for |
+| `label`, `description` | What the form shows |
+| `type` | `string` (one line), `text` (several lines), `number`, `boolean` (a checkbox) or `select` |
+| `default` | The value until an admin saves another; a value of the field's type |
+| `required` | The form refuses an empty value |
+| `max_length` | For `string` and `text`: at most this many characters (255 and 10,000 by default) |
+| `min`, `max` | For `number` |
+| `options` | For `select`: `[{ value = "warm", label = "Warm" }, …]` |
+| `secret` | For `string`: kept encrypted, never shown in the form again (an empty field keeps it), and never written to the activity log. Use it for API keys; it can't have a default |
+
+The form is checked on the server against these declarations; a plugin always reads values of the types it declared. Up to 50 settings.
 
 ## Permissions
 

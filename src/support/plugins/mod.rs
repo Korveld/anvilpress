@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 
 use laravel::container::Registrar;
+use laravel::model::update;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+pub mod fields;
 mod host;
 pub mod manifest;
 pub mod runtime;
@@ -22,8 +24,10 @@ pub mod runtime;
 use manifest::{MAX_MANIFEST_BYTES, Manifest, ManifestError, Subscription};
 use runtime::{Identity, Limits, Runtime};
 
+use crate::models::Plugin;
+use crate::support::activity::{self, Subject};
 use crate::support::hooks::{self, Handler, Hooks, Reply};
-use crate::support::{activity, page_cache};
+use crate::support::page_cache;
 
 /// A module larger than this isn't loaded...
 const MAX_WASM_BYTES: u64 = 32 * 1024 * 1024;
@@ -61,6 +65,17 @@ pub struct InstalledPlugin {
     failures: AtomicU32,
     max_failures: u32,
     last_error: RwLock<Option<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Off,
+    On,
+    /// Turned on, but it asks for permissions an admin hasn't confirmed (it was updated): off until they do...
+    NeedsApproval,
+    /// Turned off after failing too often...
+    Failed,
 }
 
 /// A folder in a plugins folder that isn't a usable plugin, and why...
@@ -169,6 +184,15 @@ impl InstalledPlugin {
         page_cache::flush().await
     }
 
+    /// The settings the plugin reads now...
+    pub fn settings(&self) -> Map<String, Value> {
+        self.identity
+            .settings
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
     /// Replaces the settings the plugin reads, as when an admin saves them...
     pub fn update_settings(&self, settings: Map<String, Value>) {
         *self
@@ -234,9 +258,51 @@ impl InstalledPlugin {
             tracing::error!(plugin = %self.slug, %error, "couldn't turn off a failing plugin");
         }
         tracing::error!(plugin = %self.slug, failures, "turned off a plugin that kept failing");
+        if let Err(error) = self.record_failure(failures, error).await {
+            tracing::error!(plugin = %self.slug, %error, "couldn't record a plugin that was turned off");
+        }
+    }
+
+    /// Keeps it off after a restart, with the reason for the plugins page, and says so in the activity log...
+    async fn record_failure(&self, failures: u32, error: &str) -> laravel::Result<()> {
+        let error: String = error.chars().take(1_000).collect();
+        let mut row = Plugin::for_slug(&self.slug).await?;
+        update!(row {
+            enabled: false,
+            failed_at: laravel::now(),
+            last_error: &error,
+        })
+        .await?;
+
         let details = json!({ "plugin": self.slug, "name": self.manifest.name, "failures": failures, "error": error });
-        if let Err(error) = activity::record("plugin.failed", None, details).await {
-            tracing::error!(%error, "couldn't log a plugin that was turned off");
+        activity::record("plugin.failed", Some(self.subject(&row)), details).await
+    }
+
+    pub fn subject(&self, row: &Plugin) -> Subject {
+        Subject::new("plugin", row.id, &self.manifest.name)
+    }
+
+    /// What the plugin reads with `setting_get`: its settings' defaults under what an admin saved...
+    pub fn settings_from(&self, row: &Plugin) -> Map<String, Value> {
+        fields::effective(&self.manifest.settings, &row.saved_settings())
+    }
+
+    /// Whether an admin confirmed every permission the plugin asks for now...
+    pub fn permissions_confirmed(&self, row: &Plugin) -> bool {
+        self.manifest
+            .permissions
+            .list()
+            .iter()
+            .all(|permission| row.permissions.contains(permission))
+    }
+
+    /// Where the plugin stands, for the plugins page...
+    pub fn status(&self, row: Option<&Plugin>) -> Status {
+        match row {
+            _ if self.is_enabled() => Status::On,
+            Some(row) if row.enabled && !self.permissions_confirmed(row) => Status::NeedsApproval,
+            Some(row) if row.failed_at.is_some() => Status::Failed,
+            _ => Status::Off,
         }
     }
 }
@@ -309,6 +375,28 @@ pub fn register(app: &mut Registrar) {
     let limits = Limits::from_config(config);
 
     app.instance(Plugins::scan(&roots, limits));
+}
+
+/// Turns on the plugins an admin turned on, when the application starts; one whose manifest now asks for more than
+/// they confirmed waits for them. Without plugins installed, the database isn't asked.
+pub async fn restore(plugins: &Plugins) -> laravel::Result<()> {
+    if plugins.installed().is_empty() {
+        return Ok(());
+    }
+
+    let rows = Plugin::query().filter(Plugin::enabled.eq(true)).get().await?;
+    for row in rows {
+        let Some(plugin) = plugins.get(&row.slug) else {
+            continue;
+        };
+        if plugin.permissions_confirmed(&row) {
+            plugin.enable(plugin.settings_from(&row)).await?;
+        } else {
+            tracing::warn!(plugin = %row.slug, "a plugin asks for new permissions; it stays off until an admin confirms them");
+        }
+    }
+
+    Ok(())
 }
 
 /// Logs the folders that aren't usable plugins, so a broken plugin is noticed before an admin looks for it...
