@@ -24,6 +24,7 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --all-targets`
 - Format Rust: `cargo fmt`
+- Check dependencies: `cargo deny check` (licenses compatible with AGPL-3.0, crates.io only, no wildcards; `deny.toml`) and `cargo audit`. A dependency under a license `deny.toml` doesn't list needs its compatibility checked before it's added there.
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Frontend unit tests: `npm test` (Vitest through `vp test`, jsdom; `resources/js/**/*.test.ts`, next to the code they test)

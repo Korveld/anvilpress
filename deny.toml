@@ -1,0 +1,52 @@
+# cargo-deny checks what the dependencies may be: licenses that can ship inside an AGPL-3.0 program, crates only from
+# crates.io, and no version wildcards. CI runs `cargo deny check`; `cargo audit` there covers the same advisories.
+
+[graph]
+all-features = false
+
+[advisories]
+# Yanked releases are pulled for a reason; unmaintained crates are reported for our own dependencies only, since a
+# transitive one is the framework's to replace.
+yanked = "deny"
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# Every license here lets the code be combined into an AGPL-3.0-or-later program. Each is used by at least one crate
+# today: `cargo deny list -l license` shows which. A new license needs a look at its compatibility before it joins.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    # Mozilla's root certificates (webpki-roots): data, under a permissive license...
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    # File-level copyleft, compatible with the GPL family through its "secondary licenses" clause...
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.93
+
+[licenses.private]
+# AnvilPress itself is AGPL-3.0-or-later and not published to crates.io.
+ignore = true
+
+[bans]
+# The framework's tree has a few crates twice (syn 2 and 3, two sha1s…) while its dependencies move between majors:
+# shown, but not a failure. A wildcard version would let any release in.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

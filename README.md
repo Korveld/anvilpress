@@ -114,7 +114,9 @@ Tests need the database container running. They use numbered copies of the datab
 
 Browser tests start the app themselves on port 8001 with a database of their own, `anvilpress_browser`, rebuilt and seeded on every run. Locally they run in your installed Google Chrome, so it needs to be installed; CI installs Chromium instead.
 
-Before opening a pull request, make sure `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run check` and `npm test` pass.
+Before opening a pull request, make sure `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run check` and `npm test` pass. If you add or update a Rust dependency, run `cargo deny check` too ([cargo-deny](https://github.com/EmbarkStudios/cargo-deny): licenses compatible with the AGPL, crates only from crates.io).
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
