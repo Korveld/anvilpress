@@ -15,7 +15,8 @@ export const test = base.extend<{ cspViolations: string[] }>({
                 }
             });
             page.on('pageerror', (error) => {
-                if (/CSP|Content Security Policy/i.test(error.message)) violations.push(`${page.url()}: ${error.message}`);
+                if (/CSP|Content Security Policy/i.test(error.message))
+                    violations.push(`${page.url()}: ${error.message}`);
             });
 
             await use(violations);

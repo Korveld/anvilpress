@@ -73,11 +73,14 @@ test('an uploaded SVG is cleaned and shows in the library', async ({ page }) => 
     await page.goto('/admin/media');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" onload="alert(1)">
         <script>alert(2)</script><rect width="40" height="20" fill="#e43717"/></svg>`;
-    await page.locator('input[type=file][name="files[]"]').first().setInputFiles({
-        name: `Badge ${Date.now()}.svg`,
-        mimeType: 'image/svg+xml',
-        buffer: Buffer.from(svg),
-    });
+    await page
+        .locator('input[type=file][name="files[]"]')
+        .first()
+        .setInputFiles({
+            name: `Badge ${Date.now()}.svg`,
+            mimeType: 'image/svg+xml',
+            buffer: Buffer.from(svg),
+        });
     await expect(page.getByText('File uploaded.')).toBeVisible();
 
     const tile = page.locator('img[src$=".svg"]').first();
