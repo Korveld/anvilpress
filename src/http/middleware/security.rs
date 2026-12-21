@@ -12,9 +12,9 @@ const VITE_DEV_SERVER: &str = "http://localhost:*";
 const VITE_DEV_SOCKET: &str = "ws://localhost:*";
 
 /// Adds the headers that keep pages from doing more than they mean to: a Content Security Policy, HSTS over HTTPS, a
-/// referrer policy and a permissions policy. Global, so errors and static files carry them too; a header a route
-/// sets itself wins: files from storage disks (`/media`, `/media-sizes`) keep the framework's
-/// `sandbox; default-src 'none'`, under which nothing in an uploaded file runs or loads.
+/// referrer policy, a permissions policy and an opener policy. Global, so errors and static files carry them too; a
+/// header a route sets itself wins: files from storage disks (`/media`, `/media-sizes`) keep the framework's `sandbox;
+/// default-src 'none'`, under which nothing in an uploaded file runs or loads.
 ///
 /// The admin's policy trusts a nonce made for each request (`csp_nonce()` in templates, and on every tag `vite(..)`
 /// writes). The public site's pages may come from the page cache, the same bytes for everyone, so a nonce in them
@@ -60,6 +60,9 @@ pub async fn security_headers(config: Section<Security>, request: Request, next:
         "permissions-policy",
         "camera=(), microphone=(), geolocation=()",
     );
+    // A window another site opens gets no handle on ours. Not COEP or CORP: they would block images from other sites
+    // in posts, and the site's own images in feed readers...
+    set_default(headers, "cross-origin-opener-policy", "same-origin");
 
     response
 }
@@ -83,6 +86,7 @@ fn admin_policy(nonce: &str, dev: bool) -> String {
         format!("img-src 'self' data: blob: https:{server}"),
         format!("font-src 'self' data:{server}"),
         format!("connect-src 'self'{socket}"),
+        "worker-src 'none'".to_owned(),
     ]
     .into_iter()
     .chain(common_directives())

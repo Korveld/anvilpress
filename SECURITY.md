@@ -44,3 +44,6 @@ In scope: AnvilPress itself, this repository's code, and the base theme `anvil`.
 Out of scope: themes and plugins from other authors, vulnerabilities in a dependency that AnvilPress doesn't make
 reachable (report those to the dependency; we'll update once a fix is out), and attacks that need an admin account,
 since admins are trusted to manage the site, its users and its themes.
+
+What AnvilPress does by default, and what to set up on a production server, is in
+[docs/security.md](docs/security.md).

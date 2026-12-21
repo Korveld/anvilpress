@@ -41,6 +41,7 @@ fn assert_common(response: &TestResponse) {
     response
         .assert_header("referrer-policy", "strict-origin-when-cross-origin")
         .assert_header("permissions-policy", "camera=(), microphone=(), geolocation=()")
+        .assert_header("cross-origin-opener-policy", "same-origin")
         .assert_header("x-content-type-options", "nosniff")
         .assert_header("x-frame-options", "SAMEORIGIN");
 }
@@ -54,6 +55,10 @@ async fn the_admin_trusts_a_fresh_nonce_that_its_inline_scripts_carry(app: Appli
     assert_common(&first);
     let policy = policy(&first);
     assert!(policy.contains("'strict-dynamic'"), "{policy}");
+    assert!(
+        policy.contains("worker-src 'none'"),
+        "the admin starts no workers: {policy}"
+    );
     let nonce = nonce_in(&policy).expect("the admin's policy trusts a nonce").to_owned();
     first.assert_see_html(&format!(r#"<script nonce="{nonce}">"#));
     first.assert_see_html(&format!(r#"<meta property="csp-nonce" nonce="{nonce}">"#));
