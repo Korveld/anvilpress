@@ -44,7 +44,7 @@
                     {%- for row in rows %}
                         <tr class="hover:bg-elevated/50">
                             <td class="px-4 py-3.5">
-                                <a href="{{ route("pages::edit", row.page) }}" class="font-medium text-fg hover:text-accent-fg">
+                                <a href="{{ route("pages::edit", row.page) }}" class="font-medium text-accent-fg hover:underline">
                                     {%- if row.depth %}<span class="text-fg-muted" aria-hidden="true">{% for _ in range(row.depth) %}— {% endfor %}</span>{% endif -%}
                                     {{ row.page.title }}
                                 </a>

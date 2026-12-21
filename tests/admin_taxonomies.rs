@@ -288,3 +288,30 @@ async fn deleting_a_category_or_tag_keeps_its_posts(app: Application) -> laravel
 
     Ok(())
 }
+
+#[laravel::test]
+async fn long_lists_page_with_escaped_labels(app: Application) -> laravel::Result<()> {
+    let editor = User::factory().editor().create().await?;
+    for n in 0..21 {
+        Tag::factory()
+            .state(move |tag, _| tag.name(format!("tag {n:02}")).slug(format!("tag-{n:02}")))
+            .create()
+            .await?;
+    }
+
+    app.get("/admin/tags")
+        .acting_as(&editor)
+        .await
+        .assert_see_html(r#"<nav aria-label="Pagination""#)
+        .assert_see_html(r#"<span class="px-3 py-1.5 text-fg-muted">« Previous</span>"#)
+        .assert_see_html(r#"aria-current="page""#)
+        .assert_see_text("Next »")
+        .assert_dont_see_text("&laquo;");
+    app.get("/admin/tags?page=2")
+        .acting_as(&editor)
+        .await
+        .assert_see_text("tag 20")
+        .assert_see_html(r#"<span class="px-3 py-1.5 text-fg-muted">Next »</span>"#);
+
+    Ok(())
+}

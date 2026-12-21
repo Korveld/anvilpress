@@ -110,9 +110,10 @@ impl Media {
         self.mime_type.starts_with("image/")
     }
 
-    /// Whether the queue makes resized copies; GIFs stay as they are so animations keep playing...
+    /// Whether the queue makes resized copies; GIFs stay as they are so animations keep playing, and SVGs are drawn
+    /// at any size...
     pub fn is_resizable(&self) -> bool {
-        self.is_image() && self.mime_type != "image/gif"
+        self.is_image() && !matches!(self.mime_type.as_str(), "image/gif" | "image/svg+xml")
     }
 }
 

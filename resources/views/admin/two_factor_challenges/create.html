@@ -1,0 +1,25 @@
+{% extends "admin.layouts.guest" %}
+
+{% block title %}Two-factor sign-in{% endblock %}
+
+{% block content %}
+    <h1 class="text-lg font-semibold text-fg">Enter your code</h1>
+    <p class="mt-2 text-sm text-fg-secondary">Open your authenticator app and enter the 6-digit code it shows for AnvilPress.</p>
+
+    <form method="POST" action="{{ route("two_factor_challenges::store") }}" class="mt-6 space-y-5">
+        {{ csrf_field() }}
+
+        {{ ui.input("code", "Code", hint="Lost your phone? Enter one of your recovery codes instead.", attrs={
+            "autocomplete": "one-time-code",
+            "autocapitalize": "off",
+            "spellcheck": "false",
+            "required": true,
+            "autofocus": true,
+            "maxlength": 32,
+        }) }}
+
+        {{ ui.button("Sign in", attrs={"type": "submit", "class": "w-full"}) }}
+    </form>
+
+    <p class="mt-6 text-center text-sm"><a href="{{ route("sessions::create") }}" class="font-medium text-accent-fg hover:underline">Sign in as someone else</a></p>
+{% endblock %}

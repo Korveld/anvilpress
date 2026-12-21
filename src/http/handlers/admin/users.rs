@@ -7,7 +7,6 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions;
-use crate::http::handlers::admin::posts::contains_pattern;
 use crate::models::{Role, User, UserPolicy};
 
 #[laravel::query]
@@ -72,10 +71,12 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let users = User::query()
         .filter(filters.role.map(|role| User::role.eq(role)))
-        .filter(filters.search.as_deref().map(|search| {
-            let pattern = contains_pattern(search);
-            User::name.like(pattern.clone()) | User::email.like(pattern)
-        }))
+        .filter(
+            filters
+                .search
+                .as_deref()
+                .map(|search| User::name.contains(search) | User::email.contains(search)),
+        )
         .with_count((User::posts, User::pages))
         .order_by(User::name)
         .order_by(User::id)
@@ -124,6 +125,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, target: User) -> lar
 
     let can_change_role = user.can(UserPolicy::change_role, &target).await?;
     let can_delete = user.can(UserPolicy::delete, &target).await?;
+    let can_reset_two_factor = user.can(UserPolicy::reset_two_factor, &target).await?;
     let authored = actions::users::authored(&target).await?;
     let heirs: Vec<(String, String)> = User::query()
         .filter(User::id.ne(target.id))
@@ -142,6 +144,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, target: User) -> lar
             roles => ROLES,
             can_change_role,
             can_delete,
+            can_reset_two_factor,
             authored,
             heirs,
             is_self,

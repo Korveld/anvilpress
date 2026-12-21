@@ -8,6 +8,7 @@ const icons = [
     'folder',
     'folder-plus',
     'grip-vertical',
+    'history',
     'house',
     'indent-decrease',
     'indent-increase',

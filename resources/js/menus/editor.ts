@@ -35,18 +35,29 @@ function keyed(item: MenuItem): KeyedItem {
 
 /**
  * The menu editor: the items as a flat list with depths, changed by buttons, keys and drag and drop, and sent back as
- * JSON in the form's `items` field. `initial` is the saved items, or the JSON the form sent when it came back invalid.
+ * JSON in the form's `items` field. It starts from the JSON in its element's `data-items`: the saved items, or what the
+ * form sent when it came back invalid.
+ *
+ * The admin runs Alpine's CSP build, so the template only names properties and calls methods: every label, class and
+ * style worked out from an item is a method here.
  */
-export function menuEditor(initial: MenuItem[] | string) {
-    const items = typeof initial === 'string' ? (JSON.parse(initial) as MenuItem[]) : initial;
-
+export function menuEditor() {
     return component({
-        items: items.map(keyed),
+        items: [] as KeyedItem[],
         announcement: '',
         dragged: null as number | null,
         drop: null as { index: number; place: Place } | null,
         customUrl: '',
         customLabel: '',
+
+        init() {
+            const items = JSON.parse(this.$root.dataset.items || '[]') as MenuItem[];
+            this.items = items.map(keyed);
+        },
+
+        get isEmpty(): boolean {
+            return this.items.length === 0;
+        },
 
         get json(): string {
             return JSON.stringify(
@@ -68,6 +79,48 @@ export function menuEditor(initial: MenuItem[] | string) {
 
         kind(item: MenuItem): string {
             return KINDS[item.kind];
+        },
+
+        isCustom(item: MenuItem): boolean {
+            return item.kind === 'custom';
+        },
+
+        addressOf(item: MenuItem): string {
+            return ` · ${item.url ?? ''}`;
+        },
+
+        hiddenBecause(item: MenuItem): string {
+            return ` · ${item.note ?? ''}, not shown`;
+        },
+
+        levelOf(item: MenuItem): string {
+            return `, level ${item.depth + 1}`;
+        },
+
+        labelFieldName(item: MenuItem): string {
+            return `Label for ${this.name(item)}`;
+        },
+
+        actionName(action: string, item: MenuItem): string {
+            return `${action}: ${this.name(item)}`;
+        },
+
+        /** Set through the style object, not the `style` attribute, which the CSP doesn't allow. */
+        indentOf(item: MenuItem): Record<string, string> {
+            return { marginLeft: `${item.depth * 2}rem` };
+        },
+
+        /** The row's border shows where a dragged item would land. */
+        rowClasses(index: number): Record<string, boolean> {
+            const place = this.drop?.index === index ? this.drop.place : null;
+
+            return {
+                'border-line': place !== 'inside',
+                'border-accent ring-1 ring-accent': place === 'inside',
+                'border-t-accent border-t-2': place === 'before',
+                'border-b-accent border-b-2': place === 'after',
+                'opacity-50': this.dragged === index,
+            };
         },
 
         up(index: number) {
@@ -162,6 +215,10 @@ export function menuEditor(initial: MenuItem[] | string) {
 
         dragEnd() {
             this.dragged = null;
+            this.clearDrop();
+        },
+
+        clearDrop() {
             this.drop = null;
         },
 

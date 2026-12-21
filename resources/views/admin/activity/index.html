@@ -1,0 +1,61 @@
+{% extends "admin.layouts.app" %}
+
+{% block title %}Activity{% endblock %}
+
+{% block content %}
+    <p class="max-w-3xl text-sm text-fg-secondary">
+        Who changed what in the admin, and every sign-in. Entries older than {{ keep_days }} days are deleted.
+    </p>
+
+    <form method="GET" action="{{ route("activity::index") }}" role="search"
+          hx-get="{{ route("activity::index") }}"
+          hx-target="#results"
+          hx-push-url="true"
+          hx-trigger="change"
+          class="grid gap-4 sm:grid-cols-2 lg:max-w-5xl lg:grid-cols-4">
+        {{ ui.select("actor", "Who", [["", "Everyone"], ["system", "System"]] + people, selected=filters.actor) }}
+        {{ ui.select("area", "What", [["", "Everything"]] + areas, selected=filters.area) }}
+        {{ ui.input("from", "From", type="date", value=filters.from) }}
+        {{ ui.input("to", "To", type="date", value=filters.to) }}
+        <noscript>{{ ui.button("Filter", "secondary", attrs={"type": "submit"}) }}</noscript>
+    </form>
+
+    <div id="results" class="space-y-4">
+        {%- block results %}
+            {%- if entries.data %}
+                {% call ui.table(["When", "Who", "What", "Details", "Address"]) %}
+                    {%- for row in entries.data %}
+                        <tr class="align-top hover:bg-elevated/50">
+                            <td class="w-px whitespace-nowrap px-4 py-3.5 text-fg-secondary">
+                                <time datetime="{{ row.entry.created_at }}">{{ row.when }}</time>
+                            </td>
+                            <td class="w-px whitespace-nowrap px-4 py-3.5 {{ "text-fg" if row.entry.user_id else "text-fg-muted" }}">{{ row.actor }}</td>
+                            <td class="px-4 py-3.5">
+                                <span class="text-fg">{{ row.summary }}</span>
+                                {%- if row.entry.subject_label %}
+                                    <br>
+                                    {%- if row.link %}
+                                        <a href="{{ row.link }}" class="font-medium text-accent-fg hover:underline">{{ row.entry.subject_label }}</a>
+                                    {%- else %}
+                                        <span class="text-fg-secondary">{{ row.entry.subject_label }}</span>
+                                    {%- endif %}
+                                {%- endif %}
+                            </td>
+                            <td class="px-4 py-3.5 text-fg-secondary">
+                                {%- for line in row.details %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}
+                            </td>
+                            <td class="w-px whitespace-nowrap px-4 py-3.5 text-fg-secondary" {% if row.entry.user_agent %}title="{{ row.entry.user_agent }}"{% endif %}>
+                                {{- row.entry.ip or "" -}}
+                            </td>
+                        </tr>
+                    {%- endfor %}
+                {% endcall %}
+                {{ ui.pagination(entries) }}
+            {%- else %}
+                <div class="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
+                    <p class="text-sm text-fg-secondary">No activity matches these filters.</p>
+                </div>
+            {%- endif %}
+        {%- endblock %}
+    </div>
+{% endblock %}

@@ -22,10 +22,10 @@ What works today:
 - **Search**: published posts, matched in the site's language (PostgreSQL stems the words, so “smith” finds “smiths”).
 - **SEO**: titles, descriptions, canonical addresses, Open Graph and Twitter tags, JSON-LD, `sitemap.xml`, an RSS feed and `robots.txt`.
 - **Speed**: guests' pages come from a page cache that any change in the admin clears at once; the public site sets no cookies.
+- **Security**: an account lock against password guessing, optional two-factor sign-in with an authenticator app, an activity log of who changed what, a strict Content Security Policy and other security headers, uploads checked by their contents with SVGs cleaned, and every admin route tested against every role. See [Security](#security).
 
 Planned:
 
-- **Security**: rate limiting and TOTP two-factor authentication on login, CSP and other security headers, safe file uploads, and an audit log, on top of today's bcrypt passwords, CSRF protection and HTML sanitization.
 - **Extensibility**: core hooks and events, sandboxed WebAssembly plugins (Extism) with explicit permissions, and a REST API for headless mode.
 - **Deployment**: a single binary, a Docker image, migrations on startup and a health-check endpoint.
 - **WordPress migration**: WXR import and redirects from old WordPress URLs.
@@ -35,6 +35,20 @@ Planned:
 A theme lives in `themes/{slug}/`: a `theme.toml` manifest, MiniJinja templates in `views/`, static files in `assets/` and a `screenshot.png`. Copy a theme's folder there, restart the app, and activate it under **Themes** in the admin panel. Themes need no build step.
 
 [docs/themes.md](docs/themes.md) explains how to write one: the template hierarchy, the data each template receives, menus, static files, error pages and overriding a theme's templates without editing them.
+
+## Security
+
+AnvilPress closes WordPress's usual holes by default rather than with plugins:
+
+- **Signing in**: passwords of at least 12 characters, bcrypt, a per-account lock after repeated failures, and optional TOTP two-factor sign-in with recovery codes.
+- **Roles**: authors, editors and admins, with a test that checks every admin route against every role.
+- **Activity log**: who changed what and when, including sign-ins and failures, without ever storing values or secrets.
+- **Input and output**: escaped templates, block content limited to a few inline tags and cleaned again when shown, CSRF protection on every change, and queries that never build SQL from text.
+- **Uploads**: types from the file's contents, never its name; SVGs rewritten to plain drawing; files served in a sandbox.
+- **Headers**: a Content Security Policy (with a per-request nonce in the admin, and only the site's own files on the public site), HSTS over HTTPS, and referrer, permissions and opener policies.
+- **Dependencies**: `cargo audit`, `npm audit` and `cargo deny` in CI, and Dependabot.
+
+[docs/security.md](docs/security.md) describes what AnvilPress does and what to set up on a production server: HTTPS, `APP_KEY`, HSTS, proxies and two-factor sign-in for admins. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Stack
 
@@ -55,7 +69,7 @@ A theme lives in `themes/{slug}/`: a `theme.toml` manifest, MiniJinja templates 
 | 2 | Admin panel and media | ✅ Done (v0.0.3) |
 | 3 | Block editor | ✅ Done (v0.0.4) |
 | 4 | Public site and themes | ✅ Done (v0.0.5) |
-| 5 | Security hardening | ⏳ Planned |
+| 5 | Security hardening | ✅ Done (v0.0.6) |
 | 6 | Extensibility: hooks, plugins, REST API | ⏳ Planned |
 | 7 | Deployment | ⏳ Planned |
 
@@ -78,7 +92,7 @@ A theme lives in `themes/{slug}/`: a `theme.toml` manifest, MiniJinja templates 
 ```shell
 git clone https://github.com/Korveld/anvilpress.git
 cd anvilpress
-git switch 0.0.6    # the current development branch
+git switch 0.0.7    # the current development branch
 
 npm run setup       # .env, PostgreSQL in Docker, npm packages, APP_KEY, migrations
 laravel user:create # the first admin account (there is no public registration)
@@ -114,7 +128,9 @@ Tests need the database container running. They use numbered copies of the datab
 
 Browser tests start the app themselves on port 8001 with a database of their own, `anvilpress_browser`, rebuilt and seeded on every run. Locally they run in your installed Google Chrome, so it needs to be installed; CI installs Chromium instead.
 
-Before opening a pull request, make sure `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run check` and `npm test` pass.
+Before opening a pull request, make sure `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npm run check` and `npm test` pass. If you add or update a Rust dependency, run `cargo deny check` too ([cargo-deny](https://github.com/EmbarkStudios/cargo-deny): licenses compatible with the AGPL, crates only from crates.io).
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 

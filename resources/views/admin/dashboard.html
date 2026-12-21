@@ -33,7 +33,7 @@
                 {% call ui.table(["Title", "Type", "Author", "Status", "Last updated"]) %}
                     {%- for change in changes %}
                         <tr class="hover:bg-elevated/50">
-                            <td class="px-4 py-3.5"><a href="{{ change.url }}" class="font-medium text-fg hover:text-accent-fg">{{ change.title }}</a></td>
+                            <td class="px-4 py-3.5"><a href="{{ change.url }}" class="font-medium text-accent-fg hover:underline">{{ change.title }}</a></td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ change.kind }}</td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ change.author }}</td>
                             <td class="px-4 py-3.5">{{ ui.status_badge(change.status) }}</td>
@@ -64,7 +64,7 @@
                         <div class="flex justify-between gap-4"><dt class="text-fg-secondary">AnvilPress</dt><dd class="text-fg">v{{ security.version }}</dd></div>
                         <div class="flex justify-between gap-4">
                             <dt class="text-fg-secondary">Admins</dt>
-                            <dd><a href="{{ route("users::index") }}?role=admin" class="text-fg hover:text-accent-fg">{{ security.admins }}</a></dd>
+                            <dd><a href="{{ route("users::index") }}?role=admin" class="text-accent-fg hover:underline">{{ security.admins }}</a></dd>
                         </div>
                     </dl>
                     {%- if security.admins == 1 %}

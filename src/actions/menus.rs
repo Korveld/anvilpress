@@ -3,6 +3,7 @@ use laravel::model::{create, update};
 use serde::Deserialize;
 
 use crate::models::{Category, MAX_MENU_DEPTH, Menu, MenuItem, MenuItemKind, Page, Post, Tag};
+use crate::support::activity::{self, Subject};
 use crate::support::page_cache;
 
 /// The most items a menu holds, so one form can't fill the table...
@@ -139,6 +140,7 @@ pub async fn replace_items(menu: &Menu, items: &[ItemInput]) -> laravel::Result<
     .await?;
 
     // Deleting the old items is a bulk delete, which dispatches no model events...
+    activity::record_changes("menu.updated", Subject::from(menu), &["items"]).await?;
     page_cache::flush().await?;
 
     Ok(Ok(()))

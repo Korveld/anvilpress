@@ -179,12 +179,14 @@
     {%- if paginator.last_page > 1 %}
         <nav aria-label="Pagination" class="flex flex-wrap items-center gap-1 text-sm">
             {%- for link in paginator.links %}
+                {#- The framework's first and last labels are HTML entities; written here, every label prints escaped. #}
+                {%- set label = "« Previous" if loop.first else ("Next »" if loop.last else link.label) %}
                 {%- if link.url %}
                     <a href="{{ link.url }}"
                        {% if link.active %}aria-current="page"{% endif %}
-                       class="rounded-md px-3 py-1.5 {{ "bg-accent-subtle font-medium text-accent-fg" if link.active else "text-fg-secondary hover:bg-elevated hover:text-fg" }}">{{ link.label|safe }}</a>
+                       class="rounded-md px-3 py-1.5 {{ "bg-accent-subtle font-medium text-accent-fg" if link.active else "text-fg-secondary hover:bg-elevated hover:text-fg" }}">{{ label }}</a>
                 {%- else %}
-                    <span class="px-3 py-1.5 text-fg-muted">{{ link.label|safe }}</span>
+                    <span class="px-3 py-1.5 text-fg-muted">{{ label }}</span>
                 {%- endif %}
             {%- endfor %}
         </nav>

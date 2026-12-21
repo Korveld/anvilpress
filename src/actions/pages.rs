@@ -130,11 +130,22 @@ pub async fn restore(mut page: Page) -> laravel::Result<Page> {
 pub async fn empty_trash(days: i64) -> laravel::Result<u64> {
     let cutoff = laravel::now() - days.days();
 
-    // A page goes to the trash only after its subpages, so whenever a parent is due, its children are due too...
-    Page::query()
+    // A page goes to the trash only after its subpages, so whenever a parent is due, its children are due too, and
+    // the oldest go first: deleting a parent before its children would take them by cascade, unlogged. One by one
+    // rather than in bulk, so each deletion is logged...
+    let due = Page::query()
         .filter(Page::trashed() & Page::deleted_at.lt(cutoff))
-        .delete()
-        .await
+        .order_by(Page::deleted_at)
+        .order_by(Page::id.desc())
+        .get()
+        .await?;
+    let count = due.len() as u64;
+
+    for page in due {
+        page.delete().await?;
+    }
+
+    Ok(count)
 }
 
 /// Every page arranged by parent, for listing them as a tree and building their paths...

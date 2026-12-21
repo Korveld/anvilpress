@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 
 use crate::models::{Category, Tag};
+use crate::support::like;
 
 /// Turns `source` into a slug no other category uses, adding `-2`, `-3`, … when it's taken...
 pub async fn unique_category_slug(source: &str, except: Option<u64>) -> laravel::Result<String> {
@@ -27,7 +28,7 @@ pub async fn category_slug_taken(slug: &str, except: Option<u64>) -> laravel::Re
 /// Whether another category has this name, ignoring case, so the editor never offers two chips that read the same...
 pub async fn category_name_taken(name: &str, except: Option<u64>) -> laravel::Result<bool> {
     Category::query()
-        .filter(Category::name.like(exact_pattern(name)))
+        .filter(Category::name.like(like::exactly(name)))
         .filter(except.map(|id| Category::id.ne(id)))
         .exists()
         .await
@@ -58,7 +59,7 @@ pub async fn tag_slug_taken(slug: &str, except: Option<u64>) -> laravel::Result<
 /// Whether another tag has this name, ignoring case...
 pub async fn tag_name_taken(name: &str, except: Option<u64>) -> laravel::Result<bool> {
     Tag::query()
-        .filter(Tag::name.like(exact_pattern(name)))
+        .filter(Tag::name.like(like::exactly(name)))
         .filter(except.map(|id| Tag::id.ne(id)))
         .exists()
         .await
@@ -69,9 +70,4 @@ fn base_slug(source: &str, fallback: &str) -> String {
         slug if slug.is_empty() => fallback.to_owned(),
         slug => slug,
     }
-}
-
-/// A `like` pattern matching `text` exactly; on PostgreSQL `like` is `ilike`, so the match ignores case...
-fn exact_pattern(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }

@@ -25,7 +25,7 @@
         <label class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus-within:ring-2 focus-within:ring-accent/30">
             {{ icon("upload") }}Upload files
             <input type="file" name="files[]" multiple class="sr-only"
-                   accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
+                   accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml,application/pdf"
                    x-on:change="$el.form.requestSubmit()">
         </label>
     </form>
@@ -33,8 +33,8 @@
 
 {% block content %}
     <div x-data="uploader"
-         x-on:dragover.prevent="dragging = true"
-         x-on:dragleave.self="dragging = false"
+         x-on:dragover.prevent="dragOver()"
+         x-on:dragleave.self="dragLeave()"
          x-on:drop.prevent="drop($event)"
          class="relative space-y-6">
         {# The header's form uploads on click; this one takes files dropped on the library. #}
@@ -105,7 +105,7 @@
         <p class="text-sm text-fg-secondary">
             Files here are served at <code class="rounded bg-elevated px-1.5 py-0.5 text-fg">/media/{{ directory ~ "/" if directory }}…</code>
             and keep the name they were uploaded with; a second file with the same name gets <code class="rounded bg-elevated px-1.5 py-0.5 text-fg">-1</code>, <code class="rounded bg-elevated px-1.5 py-0.5 text-fg">-2</code>, ….
-            JPEG, PNG, GIF, WebP and PDF up to {{ max_upload_megabytes }} MB each.
+            JPEG, PNG, GIF, WebP, SVG and PDF up to {{ max_upload_megabytes }} MB each.
         </p>
 
         {%- if folders %}

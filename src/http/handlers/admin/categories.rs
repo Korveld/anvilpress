@@ -6,7 +6,6 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions::taxonomies;
-use crate::http::handlers::admin::posts::contains_pattern;
 use crate::http::handlers::admin::terms::{Taxonomy, TermFilters};
 use crate::models::{Category, CategoryPolicy, Post, User};
 
@@ -42,12 +41,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
     let filters: TermFilters = request.query().await?;
 
     let terms = Category::query()
-        .filter(
-            filters
-                .search
-                .as_deref()
-                .map(|search| Category::name.like(contains_pattern(search))),
-        )
+        .filter(filters.search.as_deref().map(|search| Category::name.contains(search)))
         .with_count_where(Category::posts, Post::not_trashed())
         .order_by(Category::name)
         .order_by(Category::id)

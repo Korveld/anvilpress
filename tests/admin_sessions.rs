@@ -1,5 +1,6 @@
 use app::models::User;
 use laravel::model::create;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -137,6 +138,73 @@ async fn login_attempts_are_throttled(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Fails to sign in as `email` from a new address each time, so only the account lock can stop the guesses...
+async fn fail_from_many_addresses(app: &Application, email: &str, times: u8) {
+    for n in 0..times {
+        app.post("/admin/login")
+            .with_ip([203, 0, 113, n])
+            .form([("email", email), ("password", "wrong-horse")])
+            .await
+            .assert_guest();
+    }
+}
+
+#[laravel::test]
+async fn ten_failures_from_any_address_lock_the_account(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { email: "jane@example.com", password: "correct-horse" }).await?;
+
+    fail_from_many_addresses(&app, "jane@example.com", 10).await;
+
+    app.post("/admin/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("email", "JANE@example.com"), ("password", "correct-horse")])
+        .await
+        .assert_invalid_messages(&[(
+            "email",
+            "Too many failed sign-ins for this account. Try again in 6 minutes.",
+        )])
+        .assert_guest();
+
+    app.travel(6.minutes());
+
+    app.post("/admin/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("email", "jane@example.com"), ("password", "correct-horse")])
+        .await
+        .assert_redirect_to("/admin")
+        .assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn addresses_without_an_account_lock_the_same_way(app: Application) {
+    fail_from_many_addresses(&app, "nobody@example.com", 10).await;
+
+    app.post("/admin/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("email", "nobody@example.com"), ("password", "anything")])
+        .await
+        .assert_invalid_messages(&[("email", "Too many failed sign-ins for this account.")]);
+}
+
+#[laravel::test]
+async fn signing_in_forgets_earlier_failures(app: Application) -> laravel::Result<()> {
+    create!(User::factory() { email: "jane@example.com", password: "correct-horse" }).await?;
+
+    for _ in 0..2 {
+        fail_from_many_addresses(&app, "jane@example.com", 9).await;
+
+        app.post("/admin/login")
+            .with_ip([198, 51, 100, 1])
+            .form([("email", "jane@example.com"), ("password", "correct-horse")])
+            .await
+            .assert_redirect_to("/admin");
+    }
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn users_can_sign_out(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
@@ -163,6 +231,75 @@ async fn every_role_reaches_the_dashboard(app: Application) -> laravel::Result<(
             .await
             .assert_ok()
             .assert_see_text(&user.name);
+    }
+
+    Ok(())
+}
+
+/// The `Set-Cookie` header that sets `name`...
+fn set_cookie(response: &TestResponse, name: &str) -> String {
+    response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|value| value.starts_with(&format!("{name}=")))
+        .unwrap_or_else(|| panic!("the response sets no `{name}` cookie"))
+        .to_owned()
+}
+
+fn app_on_https() -> Application {
+    app::testing::configure()
+        .with_env("APP_URL", "https://example.com")
+        .create()
+}
+
+async fn sign_in(app: &Application) -> laravel::Result<TestResponse> {
+    create!(User::factory() { email: "jane@example.com", password: "correct-horse" }).await?;
+
+    let response = app
+        .post("/admin/login")
+        .form([
+            ("email", "jane@example.com"),
+            ("password", "correct-horse"),
+            ("remember", "1"),
+        ])
+        .await;
+    response.assert_redirect_to("/admin");
+
+    Ok(response)
+}
+
+#[laravel::test]
+async fn session_cookies_stay_away_from_scripts_and_other_sites(app: Application) -> laravel::Result<()> {
+    let response = sign_in(&app).await?;
+
+    for name in ["anvilpress_session", "remember_web"] {
+        let cookie = set_cookie(&response, name).to_lowercase();
+        assert!(cookie.contains("httponly"), "{cookie}");
+        assert!(cookie.contains("samesite=lax"), "{cookie}");
+        assert!(
+            !cookie.contains("secure"),
+            "plain http can't send a secure cookie: {cookie}"
+        );
+    }
+
+    // "Remember me" lasts 30 days, not the framework's 400...
+    let remember = set_cookie(&response, "remember_web").to_lowercase();
+    assert!(
+        remember.contains(&format!("max-age={}", 30 * 24 * 60 * 60)),
+        "{remember}"
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = app_on_https)]
+async fn on_https_session_cookies_are_secure(app: Application) -> laravel::Result<()> {
+    let response = sign_in(&app).await?;
+
+    for name in ["anvilpress_session", "remember_web"] {
+        assert!(set_cookie(&response, name).to_lowercase().contains("secure"), "{name}");
     }
 
     Ok(())

@@ -95,6 +95,8 @@ pub async fn edit(Authenticated(user): Authenticated<User>, menu: Menu) -> larav
 
     let locations: Vec<(String, String)> = location_names().await?.into_iter().collect();
     let items = editor_items(&menu).await?;
+    // The editor reads its items from a `data-` attribute, which holds text, so they go there as JSON...
+    let items_json = serde_json::to_string(&items)?;
     let pages = page_choices().await?;
     let posts: Vec<Choice> = Post::query()
         .filter(Post::not_trashed())
@@ -138,7 +140,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, menu: Menu) -> larav
 
     Ok(view(
         "admin.menus.edit",
-        data! { menu, locations, stray_location, items, pages, posts, categories, tags },
+        data! { menu, locations, stray_location, items, items_json, pages, posts, categories, tags },
     ))
 }
 

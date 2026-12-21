@@ -91,12 +91,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
         })
         .filter(filters.status.map(|status| Post::status.eq(status)))
         .filter(author.map(|id| Post::author_id.eq(id)))
-        .filter(
-            filters
-                .search
-                .as_deref()
-                .map(|search| Post::title.like(contains_pattern(search))),
-        )
+        .filter(filters.search.as_deref().map(|search| Post::title.contains(search)))
         .with(Post::author)
         .order_by(Post::updated_at.desc())
         .order_by(Post::id.desc())
@@ -385,10 +380,4 @@ async fn slug_for(typed: Option<&str>, title: &str, except: Option<u64>) -> lara
     }
 
     Ok(slug)
-}
-
-pub fn contains_pattern(search: &str) -> String {
-    let escaped = search.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-
-    format!("%{escaped}%")
 }

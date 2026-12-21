@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 
 use crate::models::{Post, Status, Tag};
+use crate::support::activity::{self, Subject};
 use crate::support::page_cache;
 
 /// How long a post stays in the trash before it's deleted for good, as WordPress's EMPTY_TRASH_DAYS...
@@ -46,10 +47,20 @@ pub async fn sync_terms(post: &Post, category_ids: &[u64], tag_ids: &[u64], new_
         }
     }
 
-    post.categories().sync(category_ids).await?;
-    post.tags().sync(&tag_ids).await?;
+    let categories = post.categories().sync(category_ids).await?;
+    let tags = post.tags().sync(&tag_ids).await?;
 
-    // Syncing the join tables saves no model, so no model event retires the pages that list the post...
+    // Syncing the join tables saves no model, so no model event logs the change or retires the pages that list the
+    // post...
+    let mut fields = Vec::new();
+    if !categories.attached.is_empty() || !categories.detached.is_empty() {
+        fields.push("categories");
+    }
+    if !tags.attached.is_empty() || !tags.detached.is_empty() {
+        fields.push("tags");
+    }
+    activity::record_changes("post.updated", Subject::from(post), &fields).await?;
+
     page_cache::flush().await
 }
 
@@ -112,8 +123,16 @@ pub async fn restore(mut post: Post) -> laravel::Result<Post> {
 pub async fn empty_trash(days: i64) -> laravel::Result<u64> {
     let cutoff = laravel::now() - days.days();
 
-    Post::query()
+    // One by one rather than in bulk, so each deletion is logged...
+    let due = Post::query()
         .filter(Post::trashed() & Post::deleted_at.lt(cutoff))
-        .delete()
-        .await
+        .get()
+        .await?;
+    let count = due.len() as u64;
+
+    for post in due {
+        post.delete().await?;
+    }
+
+    Ok(count)
 }

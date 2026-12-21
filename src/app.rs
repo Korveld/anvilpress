@@ -1,9 +1,11 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::head::{Head, Robots};
 use laravel::http::middleware::{ConvertEmptyStringsToNull, TrimStrings};
+use laravel::time::ToSpan;
+use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, example_middleware, security_headers};
 use crate::models::User;
 use crate::routes;
 use crate::support::themes::{self, Themes};
@@ -17,9 +19,16 @@ pub fn configure() -> ApplicationBuilder {
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
-            auth.session::<model::Users<User>>();
+            // "Remember me" lasts a month rather than the framework's 400 days: a lost laptop stays signed in to the
+            // admin for no longer than that...
+            auth.session::<model::Users<User>>().remember_for(30.days());
         })
-        .with_services(themes::register)
+        .with_services(|app| {
+            // Long passwords outlast guessing better than character classes do; bcrypt stops at 72 bytes, and
+            // `Password` already rejects anything longer...
+            app.instance(PasswordRule::min(12));
+            themes::register(app);
+        })
         .booted(async |app| {
             themes::report_broken(&*app.resolve::<Themes>().await?);
 
@@ -47,6 +56,7 @@ pub fn configure() -> ApplicationBuilder {
             // part of it. `Document::parse` checks it instead.
             middleware.replace(TrimStrings::except(BLOCK_DOCUMENT_FIELDS));
             middleware.replace(ConvertEmptyStringsToNull::except(BLOCK_DOCUMENT_FIELDS));
+            middleware.append(security_headers);
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

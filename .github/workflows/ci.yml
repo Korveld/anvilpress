@@ -156,10 +156,14 @@ jobs:
 
             - uses: taiki-e/install-action@v2
               with:
-                  tool: cargo-audit
+                  tool: cargo-audit,cargo-deny
 
             - name: Audit Rust dependencies
               run: cargo audit
+
+            # Licenses that can ship in an AGPL program, crates only from crates.io, no wildcards (deny.toml)...
+            - name: Check Rust dependencies
+              run: cargo deny check
 
             - uses: actions/setup-node@v7
               with:

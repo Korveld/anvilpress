@@ -19,15 +19,16 @@
     <div id="results" class="space-y-4">
         {%- block results %}
             {%- if users.data %}
-                {% call ui.table(["Name", "Email", "Role", "Posts", "Pages", "Joined"]) %}
+                {% call ui.table(["Name", "Email", "Role", "Two-factor", "Posts", "Pages", "Joined"]) %}
                     {%- for row in users.data %}
                         <tr class="hover:bg-elevated/50">
                             <td class="px-4 py-3.5">
-                                <a href="{{ route("users::edit", row.user) }}" class="font-medium text-fg hover:text-accent-fg">{{ row.user.name }}</a>
+                                <a href="{{ route("users::edit", row.user) }}" class="font-medium text-accent-fg hover:underline">{{ row.user.name }}</a>
                                 {%- if row.user.id == current_id %} <span class="text-xs text-fg-muted">(you)</span>{% endif %}
                             </td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ row.user.email }}</td>
                             <td class="px-4 py-3.5">{{ ui.badge(row.user.role|capitalize, "accent" if row.user.role == "admin" else "neutral") }}</td>
+                            <td class="px-4 py-3.5">{{ ui.badge("On", "success") if row.user.two_factor_confirmed_at else ui.badge("Off") }}</td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ row.posts }}</td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ row.pages }}</td>
                             <td class="px-4 py-3.5 text-fg-secondary"><time datetime="{{ row.user.created_at }}">{{ row.user.created_at|for_humans }}</time></td>

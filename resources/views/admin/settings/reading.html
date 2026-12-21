@@ -11,7 +11,7 @@
 
         {% call ui.card("Home page") %}
             {%- set shows = old("front_page", "page" if settings.front_page_id else "posts") %}
-            <fieldset class="space-y-4" x-data="{ shows: {{ shows|js }} }">
+            <fieldset class="space-y-4" x-data="frontPage" data-shows="{{ shows }}">
                 <legend class="mb-1 text-sm font-medium text-fg">Your home page shows</legend>
                 <label class="flex items-center gap-3 text-sm text-fg">
                     <input type="radio" name="front_page" value="posts" x-model="shows" {% if shows == "posts" %}checked{% endif %} class="size-4 accent-accent">
@@ -21,7 +21,7 @@
                     <input type="radio" name="front_page" value="page" x-model="shows" {% if shows == "page" %}checked{% endif %} class="size-4 accent-accent">
                     A page; the posts move to <code class="rounded bg-elevated px-1.5 py-0.5">/blog</code>
                 </label>
-                <div class="pl-7" x-show="shows === 'page'" x-cloak>
+                <div class="pl-7" x-show="showsPage" x-cloak>
                     {%- if pages %}
                         {{ ui.select("front_page_id", "Home page", [["", "Choose a page"]] + pages, selected=settings.front_page_id|string if settings.front_page_id else "", hint="Only published pages can be the home page.") }}
                     {%- else %}

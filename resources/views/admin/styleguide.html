@@ -57,7 +57,7 @@
     {% endcall %}
 
     {% call ui.card("Form fields") %}
-        <form class="grid max-w-2xl gap-5" onsubmit="return false">
+        <form class="grid max-w-2xl gap-5" x-data x-on:submit.prevent>
             {{ ui.input("title", "Title", value="Hello, AnvilPress", hint="Shown in the browser tab and search results.") }}
             {{ ui.input("slug", "Slug", value="hello anvilpress", error_message="The slug may only contain letters, numbers and dashes.") }}
             {{ ui.input("password", "Password", type="password") }}

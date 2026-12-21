@@ -33,7 +33,7 @@
 {% endblock %}
 
 {% block content %}
-    <div x-data="menuEditor({{ (old("items") or items)|js }})" class="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
+    <div x-data="menuEditor" data-items="{{ old("items") or items_json }}" class="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
         <section aria-labelledby="add-items" class="space-y-3">
             <h2 id="add-items" class="text-base font-semibold text-fg">Add items</h2>
             {{ choices("page", "Pages", pages, "No pages yet.") }}
@@ -80,45 +80,39 @@
                 <div class="space-y-3 p-5">
                     {%- if error("items") %}{{ ui.alert(error("items"), "danger") }}{% endif %}
                     <p class="sr-only" aria-live="polite" x-text="announcement"></p>
-                    <p x-show="!items.length" class="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-fg-secondary">
+                    <p x-show="isEmpty" class="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-sm text-fg-secondary">
                         The menu is empty. Add pages, posts or links from the lists.
                     </p>
-                    <ol class="space-y-2" aria-label="Menu items" x-on:dragleave.self="drop = null">
+                    <ol class="space-y-2" aria-label="Menu items" x-on:dragleave.self="clearDrop()">
                         <template x-for="(item, index) in items" x-bind:key="item.key">
                             <li x-bind:data-key="item.key"
-                                x-bind:style="{ marginLeft: (item.depth * 2) + 'rem' }"
+                                x-bind:style="indentOf(item)"
                                 draggable="true"
                                 x-on:dragstart="dragStart(index, $event)"
                                 x-on:dragover.prevent="dragOver(index, $event)"
                                 x-on:drop.prevent="dropOn()"
                                 x-on:dragend="dragEnd()"
                                 class="flex flex-wrap items-center gap-3 rounded-lg border bg-canvas px-3 py-2.5"
-                                x-bind:class="{
-                                    'border-line': !drop || drop.index !== index,
-                                    'border-accent ring-1 ring-accent': drop && drop.index === index && drop.place === 'inside',
-                                    'border-line border-t-accent border-t-2': drop && drop.index === index && drop.place === 'before',
-                                    'border-line border-b-accent border-b-2': drop && drop.index === index && drop.place === 'after',
-                                    'opacity-50': dragged === index,
-                                }">
+                                x-bind:class="rowClasses(index)">
                                 <span class="cursor-grab text-fg-muted" aria-hidden="true">{{ icon("grip-vertical") }}</span>
                                 <div class="min-w-0 flex-1">
                                     <p class="truncate text-sm font-medium text-fg">
                                         <span x-text="name(item)"></span>
-                                        <span class="sr-only" x-text="', level ' + (item.depth + 1)"></span>
+                                        <span class="sr-only" x-text="levelOf(item)"></span>
                                     </p>
                                     <p class="text-xs text-fg-muted">
-                                        <span x-text="kind(item)"></span><template x-if="item.kind === 'custom'"><span x-text="' · ' + item.url"></span></template><template x-if="item.note"><span class="text-warning" x-text="' · ' + item.note + ', not shown'"></span></template>
+                                        <span x-text="kind(item)"></span><template x-if="isCustom(item)"><span x-text="addressOf(item)"></span></template><template x-if="item.note"><span class="text-warning" x-text="hiddenBecause(item)"></span></template>
                                     </p>
                                 </div>
                                 <label class="flex items-center gap-2 text-xs text-fg-secondary">
                                     <span>Label</span>
                                     <input type="text" x-model="item.label" x-bind:placeholder="item.title" maxlength="100" class="{{ ui.control_classes(none) }} w-40 py-1 text-sm"
-                                           x-bind:aria-label="'Label for ' + name(item)">
+                                           x-bind:aria-label="labelFieldName(item)">
                                 </label>
                                 <div class="flex items-center gap-0.5">
                                     {%- for action in [["up", "move-up", "Move up"], ["down", "move-down", "Move down"], ["outdent", "indent-decrease", "Move out a level"], ["indent", "indent-increase", "Nest under the item above"], ["remove", "x", "Remove"]] %}
                                         <button type="button" data-action="{{ action[0] }}" x-on:click="{{ action[0] }}(index)"
-                                                x-bind:aria-label="'{{ action[2] }}: ' + name(item)" title="{{ action[2] }}"
+                                                x-bind:aria-label="actionName('{{ action[2] }}', item)" title="{{ action[2] }}"
                                                 class="rounded p-1.5 text-fg-muted hover:bg-elevated hover:text-fg">{{ icon(action[1]) }}</button>
                                     {%- endfor %}
                                 </div>

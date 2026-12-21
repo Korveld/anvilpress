@@ -32,7 +32,7 @@
                             {%- for row in terms.data %}
                                 <tr class="hover:bg-elevated/50">
                                     <td class="px-4 py-3.5">
-                                        <a href="{{ route(taxonomy.name ~ "::edit", row.term) }}" class="font-medium text-fg hover:text-accent-fg">{{ row.term.name }}</a>
+                                        <a href="{{ route(taxonomy.name ~ "::edit", row.term) }}" class="font-medium text-accent-fg hover:underline">{{ row.term.name }}</a>
                                     </td>
                                     <td class="px-4 py-3.5 text-fg-secondary">{{ row.term.slug }}</td>
                                     <td class="px-4 py-3.5 text-fg-secondary">{{ row.posts }}</td>

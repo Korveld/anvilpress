@@ -1,3 +1,5 @@
+pub mod activity;
+pub mod lockout;
 pub mod page_cache;
 
 use laravel::event::{Event, listener};

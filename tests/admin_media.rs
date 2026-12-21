@@ -60,6 +60,264 @@ fn names_stay_recognisable_but_safe() {
     assert_eq!(upload_stem("archive.tar.gz"), "archive-tar");
     assert_eq!(upload_stem(".png"), "png");
     assert_eq!(upload_stem("???.png"), "file");
+    assert_eq!(upload_stem("../../../etc/passwd.png"), "passwd");
+    assert_eq!(upload_stem("..\\..\\boot.ini"), "boot");
+    assert_eq!(upload_stem(".."), "file");
+    assert_eq!(upload_stem("evil\0.php.png"), "evil-php");
+    assert_eq!(upload_stem(".htaccess"), "htaccess");
+    assert_eq!(upload_stem("shell.php.png"), "shell-php");
+    assert_eq!(upload_stem("Привет мир.png"), "Privet-mir");
+    assert_eq!(upload_stem(&format!("{}.png", "a".repeat(300))).len(), 100);
+}
+
+/// The file's name comes from what the browser sent only as a base: no directories, no hidden or server files, and
+/// the extension always the one its contents show...
+#[laravel::test]
+async fn hostile_names_become_plain_names(app: Application) -> laravel::Result<()> {
+    let disks = fake_disks()?;
+    let author = User::factory().create().await?;
+
+    for name in [
+        "../../outside.png",
+        ".htaccess",
+        "shell.php.png",
+        "shell.php",
+        "Отпуск 2026.png",
+        &format!("{}.png", "long".repeat(100)),
+    ] {
+        app.post("/admin/media")
+            .acting_as(&author)
+            .attach("files[]", encoded(name, 10, 10, image::ImageFormat::Png))
+            .await
+            .assert_redirect()
+            .assert_valid(&["files"]);
+    }
+
+    let names = filenames(None).await?;
+    assert_eq!(
+        names,
+        [
+            "outside.png".to_owned(),
+            "htaccess.png".to_owned(),
+            "shell-php.png".to_owned(),
+            "shell.png".to_owned(),
+            "Otpusk-2026.png".to_owned(),
+            format!("{}.png", "long".repeat(25)),
+        ]
+    );
+    for name in &names {
+        disks.media.assert_exists(name).await;
+    }
+    disks.media.assert_missing(".htaccess").await;
+
+    // A name with a null byte doesn't get past reading the form...
+    app.post("/admin/media")
+        .acting_as(&author)
+        .attach("files[]", encoded("nul\0byte.png", 10, 10, image::ImageFormat::Png))
+        .await
+        .assert_status(400);
+    assert_eq!(filenames(None).await?.len(), names.len());
+
+    Ok(())
+}
+
+/// A PNG that also reads as HTML keeps the type its bytes start with, and the site serves it as an image that the
+/// browser may not sniff or run...
+#[laravel::test]
+async fn a_polyglot_is_kept_and_served_as_its_image(app: Application) -> laravel::Result<()> {
+    let _disks = fake_disks()?;
+    let author = User::factory().create().await?;
+
+    let mut bytes = Vec::new();
+    image::RgbImage::new(4, 4)
+        .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+        .expect("encode the image");
+    bytes.extend_from_slice(b"<html><body><script>alert(document.cookie)</script></body></html>");
+
+    app.post("/admin/media")
+        .acting_as(&author)
+        .attach("files[]", Attachment::from_data(bytes, "page.html".to_owned()))
+        .await
+        .assert_valid(&["files"]);
+
+    assert_eq!(filenames(None).await?, ["page.png"]);
+    app.get("/media/page.png")
+        .await
+        .assert_ok()
+        .assert_header("content-type", "image/png")
+        .assert_header("x-content-type-options", "nosniff")
+        .assert_header_contains("content-security-policy", "sandbox");
+
+    Ok(())
+}
+
+fn svg(name: &str, source: &str) -> Attachment {
+    Attachment::from_data(source.as_bytes().to_vec(), name.to_owned())
+}
+
+#[laravel::test]
+async fn svgs_are_kept_cleaned(app: Application) -> laravel::Result<()> {
+    let disks = fake_disks()?;
+    let author = User::factory().create().await?;
+
+    app.post("/admin/media")
+        .acting_as(&author)
+        .attach(
+            "files[]",
+            svg(
+                "Logo.svg",
+                r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="32" onload="alert(1)">
+                    <script>alert(2)</script>
+                    <foreignObject><div xmlns="http://www.w3.org/1999/xhtml"><img src="x" onerror="alert(3)"/></div></foreignObject>
+                    <a href="javascript:alert(4)"><rect width="64" height="32" fill="#e43717"/></a>
+                    <use xlink:href="https://evil.example/sprite.svg#icon"/>
+                </svg>"##,
+            ),
+        )
+        .await
+        .assert_valid(&["files"]);
+
+    let media = Media::query().first_or_fail().await?;
+    assert_eq!(media.filename, "Logo.svg");
+    assert_eq!(media.mime_type, "image/svg+xml");
+    assert_eq!((media.width, media.height), (Some(64), Some(32)));
+    assert!(!media.has_sizes, "a drawing has no resized copies");
+
+    let kept = String::from_utf8(storage::disk("media")?.get("Logo.svg").await?.to_vec()).expect("text");
+    for gone in [
+        "alert",
+        "script",
+        "onload",
+        "onerror",
+        "foreignObject",
+        "javascript",
+        "evil.example",
+    ] {
+        assert!(!kept.contains(gone), "{gone} survived in {kept}");
+    }
+    assert!(
+        kept.contains(r##"<rect width="64" height="32" fill="#e43717">"##),
+        "{kept}"
+    );
+    assert_eq!(media.size, i64::try_from(kept.len()).unwrap());
+    disks.sizes.assert_missing("thumb/Logo.svg").await;
+
+    let served = app.get("/media/Logo.svg").await;
+    served
+        .assert_ok()
+        .assert_header("content-type", "image/svg+xml")
+        .assert_header("x-content-type-options", "nosniff");
+    let policy = served.header("content-security-policy").expect("a policy");
+    assert!(policy.starts_with("sandbox;"), "{policy}");
+    assert!(policy.contains("default-src 'none'"), "{policy}");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn svgs_that_cannot_be_cleaned_are_refused(app: Application) -> laravel::Result<()> {
+    let disks = fake_disks()?;
+    let author = User::factory().create().await?;
+
+    let mut gzip = vec![0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03];
+    gzip.extend_from_slice(&[0; 32]);
+
+    for attachment in [
+        svg(
+            "xxe.svg",
+            r#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY secret SYSTEM "file:///etc/passwd">]>
+               <svg xmlns="http://www.w3.org/2000/svg"><text>&secret;</text></svg>"#,
+        ),
+        svg(
+            "laughs.svg",
+            r#"<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "lol"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;&a;&a;">
+               <!ENTITY c "&b;&b;&b;&b;&b;&b;&b;&b;&b;&b;">]><svg xmlns="http://www.w3.org/2000/svg"><text>&c;</text></svg>"#,
+        ),
+        svg("page.svg", "<html><body><script>alert(1)</script></body></html>"),
+        svg("broken.svg", r#"<svg xmlns="http://www.w3.org/2000/svg"><rect>"#),
+        Attachment::from_data(gzip.clone(), "logo.svgz".to_owned()),
+        Attachment::from_data(gzip, "logo.svg".to_owned()),
+    ] {
+        app.post("/admin/media")
+            .acting_as(&author)
+            .attach("files[]", attachment)
+            .await
+            .assert_invalid(&["files"]);
+    }
+
+    assert!(filenames(None).await?.is_empty());
+    disks.media.assert_missing("page.svg").await;
+
+    Ok(())
+}
+
+/// A few bytes can claim a picture that would take gigabytes to decode; the library reads the size from the header
+/// and refuses it before anything decodes it...
+#[laravel::test]
+async fn images_too_large_to_decode_are_refused(app: Application) -> laravel::Result<()> {
+    let _disks = fake_disks()?;
+    let author = User::factory().create().await?;
+
+    app.post("/admin/media")
+        .acting_as(&author)
+        .attach(
+            "files[]",
+            Attachment::from_data(png_claiming(100_000, 100_000), "bomb.png".to_owned()),
+        )
+        .await
+        .assert_invalid(&["files"]);
+    app.post("/admin/media")
+        .acting_as(&author)
+        .attach(
+            "files[]",
+            Attachment::from_data(png_claiming(13_000, 10), "wide.png".to_owned()),
+        )
+        .await
+        .assert_invalid(&["files"]);
+
+    assert!(filenames(None).await?.is_empty());
+
+    Ok(())
+}
+
+/// A PNG whose header claims `width` × `height` pixels, with almost no image data behind it.
+fn png_claiming(width: u32, height: u32) -> Vec<u8> {
+    fn chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        png.extend_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+        let start = png.len();
+        png.extend_from_slice(kind);
+        png.extend_from_slice(data);
+        let crc = crc32(&png[start..]);
+        png.extend_from_slice(&crc.to_be_bytes());
+    }
+
+    let mut header = Vec::new();
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[8, 2, 0, 0, 0]);
+
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut png, b"IHDR", &header);
+    chunk(&mut png, b"IDAT", &[0x78, 0x9c, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]);
+    chunk(&mut png, b"IEND", &[]);
+
+    png
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffff_u32;
+    for byte in bytes {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+
+    !crc
 }
 
 #[laravel::test]
@@ -166,6 +424,14 @@ async fn images_get_resized_copies_and_pdfs_do_not(app: Application) -> laravel:
     assert_eq!(price_list.width, None);
     disks.media.assert_exists("Price-list.pdf").await;
 
+    // Opened by its address, an upload runs nothing, a PDF's scripts included...
+    app.get("/media/Price-list.pdf")
+        .await
+        .assert_ok()
+        .assert_header("content-type", "application/pdf")
+        .assert_header("x-content-type-options", "nosniff")
+        .assert_header("content-security-policy", "sandbox; default-src 'none'");
+
     Ok(())
 }
 
@@ -176,10 +442,7 @@ async fn the_type_comes_from_the_contents_not_the_name(app: Application) -> lara
 
     for attachment in [
         Attachment::from_data(&b"<?php echo 'hi';"[..], "innocent.png"),
-        Attachment::from_data(
-            &br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#[..],
-            "logo.svg",
-        ),
+        Attachment::from_data(&b"<html><script>alert(1)</script></html>"[..], "logo.html"),
         Attachment::fake("empty.pdf", 10),
     ] {
         app.post("/admin/media")
@@ -217,7 +480,10 @@ async fn the_site_serves_uploads_as_their_type(app: Application) -> laravel::Res
         .assert_ok()
         .assert_header("content-type", "image/png")
         .assert_header("x-content-type-options", "nosniff");
-    app.get("/media-sizes/thumb/Logo.png").await.assert_ok();
+    app.get("/media-sizes/thumb/Logo.png")
+        .await
+        .assert_ok()
+        .assert_header_contains("content-security-policy", "sandbox");
 
     Ok(())
 }

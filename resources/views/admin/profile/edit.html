@@ -20,10 +20,23 @@
                 {{ csrf_field() }}
                 <input type="hidden" name="_method" value="PUT">
                 {{ ui.input("current_password", "Current password", type="password", attrs={"required": true, "autocomplete": "current-password"}) }}
-                {{ ui.input("password", "New password", type="password", hint="At least 8 characters. You stay signed in here and are signed out everywhere else.", attrs={"required": true, "autocomplete": "new-password"}) }}
+                {{ ui.input("password", "New password", type="password", hint="At least 12 characters. You stay signed in here and are signed out everywhere else.", attrs={"required": true, "autocomplete": "new-password"}) }}
                 {{ ui.input("password_confirmation", "Repeat the new password", type="password", attrs={"required": true, "autocomplete": "new-password"}) }}
                 {{ ui.button("Change password", attrs={"type": "submit"}) }}
             </form>
+        {% endcall %}
+
+        {% call ui.card("Two-factor sign-in") %}
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <p class="text-sm text-fg-secondary">
+                    {%- if profile.two_factor_confirmed_at %}
+                        {{ ui.badge("On", "success") }} A code from your authenticator app is needed to sign in.
+                    {%- else %}
+                        {{ ui.badge("Off") }} Ask for a code from an app on your phone as well as your password.
+                    {%- endif %}
+                </p>
+                {{ ui.button("Manage" if profile.two_factor_confirmed_at else "Set up", "secondary", href=route("profile_two_factor::show")) }}
+            </div>
         {% endcall %}
     </div>
 {% endblock %}
