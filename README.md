@@ -89,7 +89,7 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 | 3 | Block editor | ✅ Done (v0.0.4) |
 | 4 | Public site and themes | ✅ Done (v0.0.5) |
 | 5 | Security hardening | ✅ Done (v0.0.6) |
-| 6 | Extensibility: hooks, plugins, REST API | 🚧 In progress |
+| 6 | Extensibility: hooks, plugins, REST API | ✅ Done (v0.0.7) |
 | 7 | Deployment | ⏳ Planned |
 
 ## Branches and versions
@@ -111,7 +111,7 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 ```shell
 git clone https://github.com/Korveld/anvilpress.git
 cd anvilpress
-git switch 0.0.7    # the current development branch
+git switch 0.1.0    # the current development branch
 
 npm run setup       # .env, PostgreSQL in Docker, npm packages, APP_KEY, migrations
 laravel user:create # the first admin account (there is no public registration)
