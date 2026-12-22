@@ -114,6 +114,120 @@ description = "A grid of images from the media library."
 
 A shortcode alone in its paragraph replaces the paragraph; one inside text stays inline. Shortcodes in code are text, `[name](url)` stays a link, and `[[name]]` writes `[name]`. A shortcode whose plugin is off, gone or failing stays text as it was written. Two plugins that are on can't handle the same shortcode: the second can't be turned on. A document renders at most 100 shortcodes.
 
+## Admin pages
+
+A plugin may add pages to the admin. It describes them as components and AnvilPress draws them, with the same look, dark theme and accessibility as the rest of the admin: a page never holds HTML, styles or scripts of the plugin.
+
+```toml
+[[page]]
+slug = "subscribers"                      # lowercase letters, digits and -
+title = "Subscribers"
+icon = "user"                             # one of the blocks' icons; a puzzle piece otherwise
+menu = "plugin"                           # or "settings", "appearance", "tools"
+role = "editor"                           # the least one must be: "author", "editor" or "admin" (the default)
+
+[[page.action]]
+name = "add"                              # lowercase letters, digits and _
+
+[[page.action.field]]
+key = "email"
+label = "Email"
+type = "string"
+required = true
+
+[[page.action]]
+name = "remove"
+
+[[page.action.field]]
+key = "id"
+label = "Subscriber"
+type = "number"
+required = true
+```
+
+The page is at `/admin/p/{plugin}/{slug}` while the plugin is on, and in the menu of everyone who may open it: under the plugin's name, after Settings, after Themes and Menus, or under Tools. Other roles get `403`, for the page and for its actions. Up to 20 pages, each with up to 50 actions; an action's fields are declared like settings, without `secret`.
+
+### Describing a page
+
+A plugin with pages exports `admin_page`. It gets `{"page", "user", "query"}`: the page's slug, who opened it (`{"id", "name", "role"}`) and the address's query as text (`{"status": "new", "page": "2"}`). It answers `{"components": […]}`, drawn from top to bottom:
+
+| `type` | |
+| --- | --- |
+| `heading`, `text` | `text` |
+| `alert` | `text`, `tone` |
+| `stats` | `items`: cards of `{"label", "value", "note"}`, all text; `note` is optional |
+| `table` | `columns`: headings; `rows`: lists of as many cells; `empty`: what a table without rows says; `pagination`: `{"page", "per_page", "total"}` |
+| `form` | `action`: one of the page's actions, whose fields it shows; `title`; `submit`: the button's label; `values`: what the fields show at first; `hidden`: fields sent without being shown |
+| `buttons` | `items`: buttons |
+| `tabs` | `label`, for screen readers; `items`: `{"label", "link", "active"}` |
+
+- A **cell** is text, `{"text", "link"}`, `{"text", "badge": tone}` or `{"buttons": […]}`.
+- A **button** has a `label`, a `variant` (`primary`, `secondary`, `ghost` or `danger`) and either a `link` or an `action` with the `values` of its fields. An action may ask first: `"confirm": {"title", "message"}`.
+- A **link** is `{"page": "subscribers", "query": {"status": "new"}}`, one of the plugin's own pages, or `{"admin": "/admin/posts/12/edit"}`, a page of the admin. Links lead nowhere else.
+- A **tone** is `neutral`, `accent`, `success`, `warning` or `danger`.
+
+Every text is shown as text: markup in it is escaped. `pagination` adds links with `?page=`, which keep the rest of the query; the plugin picks the rows itself, and a page has room for one such table. At most 100 components, 500 rows and 20 columns in a table, and 50 items elsewhere. Use an action in one form of a page: two forms of the same action would share what was typed and its errors.
+
+An answer that holds anything else (an unknown component, an address outside the admin, an action or a field the manifest doesn't declare) counts as a failed call, like running out of time. The admin then shows an error in the page's place, with the reason for admins.
+
+### Carrying out actions
+
+A plugin whose pages have actions exports `admin_action`. AnvilPress checks who sends the form and what's in it against the manifest first, and shows the form again with its errors when something is wrong; the plugin gets `{"page", "action", "user", "data"}`, with values of the declared types in `data` and empty fields missing. Hidden fields and buttons' values come from the browser like any other, so someone may change them: check that they make sense.
+
+It answers one of:
+
+- `{"done": {"message": "Subscriber added.", "to": link}}`: carried out. The message is shown on the page `to` leads to, or back on the page the action came from; both are optional.
+- `{"errors": {"email": "That address is subscribed already."}}`: refused, with messages by field.
+
+An action that was carried out clears the cached public pages and is written to the activity log: who, which page and which action, never the data.
+
+In Rust, with the types of `anvilpress_plugin::admin`:
+
+```rust
+use anvilpress_plugin::prelude::*;
+
+admin_page!(|request| {
+    use admin::{Button, Cell, Component, Form, Page, Table};
+
+    let subscribers: Vec<(u64, String)> = storage::get("subscribers")?.unwrap_or_default();
+    let mut table = Table::new(["Email", ""]).empty("No subscribers yet.");
+    for (id, email) in &subscribers {
+        table = table.row([
+            Cell::text(email),
+            Cell::buttons([Button::action("Remove", "remove")
+                .value("id", *id)
+                .confirm("Remove this subscriber?", email.clone())]),
+        ]);
+    }
+
+    Ok(Page::new([
+        Component::text(format!("Hello, {}.", request.user.name)),
+        table.into(),
+        Form::new("add").title("New subscriber").submit("Add").into(),
+    ]))
+});
+
+admin_action!(|request| {
+    use admin::ActionReply;
+
+    let mut subscribers: Vec<(u64, String)> = storage::get("subscribers")?.unwrap_or_default();
+    if request.action == "remove" {
+        subscribers.retain(|(id, _)| Some(*id) != request.data["id"].as_u64());
+        storage::set("subscribers", &subscribers)?;
+        return Ok(ActionReply::done("Subscriber removed."));
+    }
+
+    let email = request.data["email"].as_str().unwrap_or_default().to_owned();
+    if subscribers.iter().any(|(_, known)| *known == email) {
+        return Err(reject("email", "That address is subscribed already."));
+    }
+    let id = subscribers.iter().map(|(id, _)| id + 1).max().unwrap_or(1);
+    subscribers.push((id, email));
+    storage::set("subscribers", &subscribers)?;
+    Ok(ActionReply::done("Subscriber added."))
+});
+```
+
 ## Styles and scripts
 
 A plugin's files for the public site live in its `assets/` folder, served at `/plugins/{slug}/…` while the plugin is on. Name the ones pages need in the manifest:
@@ -140,7 +254,7 @@ A plugin has no file system, no environment, no clock beyond what the host funct
 
 ## Functions a plugin exports
 
-For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)). A plugin with blocks also exports `render_block`, and one with shortcodes `render_shortcode` (see [Blocks](#blocks) and [Shortcodes](#shortcodes)).
+For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)). A plugin with blocks also exports `render_block`, and one with shortcodes `render_shortcode` (see [Blocks](#blocks) and [Shortcodes](#shortcodes)). One with admin pages exports `admin_page`, and `admin_action` when they have actions (see [Admin pages](#admin-pages)).
 
 ## Host functions
 
@@ -225,9 +339,9 @@ action!(post_published, |post| {
 });
 ```
 
-`render_block!(|block| …)` and `render_shortcode!(|shortcode| …)` export the renderers of the plugin's blocks and shortcodes: the handler gets the request (`block.name`, `block.attrs`, `block.document`…) and returns the HTML.
+`render_block!(|block| …)` and `render_shortcode!(|shortcode| …)` export the renderers of the plugin's blocks and shortcodes: the handler gets the request (`block.name`, `block.attrs`, `block.document`…) and returns the HTML. `admin_page!(|request| …)` and `admin_action!(|request| …)` do the same for [admin pages](#admin-pages).
 
-`filter!(hook, handler)` and `action!(hook, handler)` take the hook's name with `_` for `.` — the same name as the export, so the two can't differ — and a closure or function. A filter's handler gets the value and its context with their types (`html: String`, `post: Entry`…) and returns the value; an action's handler gets the payload. Any error converts with `?` and fails the call; `reject(field, message)` refuses a `post.saving` or `page.saving`.
+`filter!(hook, handler)` and `action!(hook, handler)` take the hook's name with `_` for `.` — the same name as the export, so the two can't differ — and a closure or function. A filter's handler gets the value and its context with their types (`html: String`, `post: Entry`…) and returns the value; an action's handler gets the payload. Any error converts with `?` and fails the call; `reject(field, message)` refuses a `post.saving`, a `page.saving` or an admin page's action.
 
 | Module | Host functions |
 | --- | --- |

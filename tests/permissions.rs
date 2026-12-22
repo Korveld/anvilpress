@@ -4,6 +4,7 @@
 
 use app::models::{Category, Media, MediaFolder, Menu, Page, Post, Role, Tag, User};
 use app::support::blocks;
+use app::support::plugins::Plugins;
 use laravel::storage;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -53,6 +54,8 @@ const TABLE: &[(&str, &str, [Outcome; 4])] = &[
     ("DELETE", "/admin/plugins/{plugin}/activation", [SignIn, No, No, Yes]),
     ("GET", "/admin/plugins/{plugin}/settings", [SignIn, No, No, Yes]),
     ("PUT", "/admin/plugins/{plugin}/settings", [SignIn, No, No, Yes]),
+    ("GET", "/admin/p/{plugin}/{plugin_page}", [SignIn, No, Yes, Yes]),
+    ("POST", "/admin/p/{plugin}/{plugin_page}/{plugin_action}", [SignIn, No, Yes, Yes]),
     ("GET", "/admin/themes", [SignIn, No, No, Yes]),
     ("POST", "/admin/themes/{theme}/activation", [SignIn, No, No, Yes]),
     ("GET", "/admin/themes/{theme}/screenshot", [SignIn, No, No, Yes]),
@@ -175,6 +178,8 @@ impl Things {
             .replace("{user}", &self.user.id.to_string())
             .replace("{theme}", "anvil")
             .replace("{plugin}", "greeter")
+            .replace("{plugin_page}", "greetings")
+            .replace("{plugin_action}", "greet")
     }
 }
 
@@ -221,12 +226,19 @@ async fn every_admin_route_answers_each_role_as_the_table_says(app: Application)
         Some(User::factory().admin().create().await?),
     ];
 
+    let greeter = laravel::resolve::<Plugins>()
+        .await?
+        .get("greeter")
+        .expect("greeter is installed");
+
     let routes = admin_routes(&app).await;
     let mut observed = Vec::new();
     for (method, uri) in &routes {
         let mut row = [Yes; 4];
         for (role, user) in roles.iter().enumerate() {
             let things = Things::create().await?;
+            // A plugin's pages exist only while it's on, and the routes before turn it off...
+            greeter.enable(greeter.settings()).await?;
             let address = things.address(uri);
             let request = match method.as_str() {
                 "GET" => app.get(&address),

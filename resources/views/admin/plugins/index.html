@@ -40,6 +40,7 @@
                             <dt class="text-fg-muted">Hooks</dt><dd>{% for hook in plugin.hooks %}<code>{{ hook }}</code>{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</dd>
                             {%- if plugin.blocks %}<dt class="text-fg-muted">Blocks</dt><dd>{{ plugin.blocks|join(", ") }}</dd>{% endif %}
                             {%- if plugin.shortcodes %}<dt class="text-fg-muted">Shortcodes</dt><dd>{% for shortcode in plugin.shortcodes %}<code>[{{ shortcode }}]</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+                            {%- if plugin.pages %}<dt class="text-fg-muted">Admin pages</dt><dd>{{ plugin.pages|join(", ") }}</dd>{% endif %}
                         </dl>
                         <div class="text-sm">
                             <h3 class="text-xs font-medium text-fg-muted">May</h3>

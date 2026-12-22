@@ -29,3 +29,51 @@ name = "page.after_content"
 
 [[hook]]
 name = "post.saving"
+
+[[page]]
+slug = "loop"
+title = "The loop page"
+role = "author"
+
+[[page]]
+slug = "html"
+title = "The html page"
+role = "author"
+
+[[page]]
+slug = "outside"
+title = "The outside page"
+role = "author"
+
+[[page]]
+slug = "script"
+title = "The script page"
+role = "author"
+
+[[page]]
+slug = "undeclared"
+title = "The undeclared page"
+role = "author"
+
+[[page]]
+slug = "fields"
+title = "The fields page"
+role = "author"
+
+[[page.action]]
+name = "go"
+
+[[page.action.field]]
+key = "to"
+label = "To"
+type = "string"
+
+[[page]]
+slug = "uneven"
+title = "The uneven page"
+role = "author"
+
+[[page]]
+slug = "nothing"
+title = "The nothing page"
+role = "author"

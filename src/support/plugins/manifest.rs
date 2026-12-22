@@ -2,6 +2,7 @@
 //! hooks it handles. The manifest is a public interface (`docs/plugins.md`), so unknown fields are refused rather than
 //! ignored: a typo in a permission must not pass silently.
 
+use anvilpress_plugin_api::admin::Role;
 use serde::{Deserialize, Serialize};
 
 use super::fields::{self, Field};
@@ -38,6 +39,9 @@ pub struct Manifest {
     /// Shortcodes (`[name …]`) in classic blocks, rendered by the plugin's `render_shortcode`...
     #[serde(default, rename = "shortcode")]
     pub shortcodes: Vec<Shortcode>,
+    /// Its own pages in the admin, described by the plugin's `admin_page`...
+    #[serde(default, rename = "page")]
+    pub pages: Vec<AdminPage>,
     /// Files from the plugin's `assets/` that pages showing its output link...
     #[serde(default)]
     pub assets: Assets,
@@ -71,6 +75,74 @@ pub struct Shortcode {
     pub description: String,
 }
 
+/// A page a plugin adds to the admin (`/admin/p/{plugin}/{slug}`)...
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminPage {
+    /// Lowercase letters, digits and `-`...
+    pub slug: String,
+    pub title: String,
+    /// A name from the same icons as blocks'...
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub menu: MenuPlace,
+    /// The least a person must be to open the page and send its actions; admins only unless it says otherwise...
+    #[serde(default = "admins")]
+    pub role: Role,
+    /// What the page's forms and buttons do, carried out by the plugin's `admin_action`...
+    #[serde(default, rename = "action")]
+    pub actions: Vec<PageAction>,
+}
+
+fn admins() -> Role {
+    Role::Admin
+}
+
+/// Where the admin's menu shows a page...
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuPlace {
+    /// Under the plugin's own name...
+    #[default]
+    Plugin,
+    /// After Settings...
+    Settings,
+    /// After Themes and Menus...
+    Appearance,
+    /// Under "Tools", shared by all plugins...
+    Tools,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageAction {
+    /// Lowercase letters, digits and `_`...
+    pub name: String,
+    #[serde(default, rename = "field")]
+    pub fields: Vec<Field>,
+}
+
+impl AdminPage {
+    pub fn action(&self, name: &str) -> Option<&PageAction> {
+        self.actions.iter().find(|action| action.name == name)
+    }
+
+    /// The page's icon, or a puzzle piece for a name the admin doesn't have...
+    pub fn icon(&self) -> &str {
+        self.icon
+            .as_deref()
+            .filter(|icon| ICONS.contains(icon))
+            .unwrap_or("puzzle")
+    }
+}
+
+impl PageAction {
+    pub fn field(&self, key: &str) -> Option<&Field> {
+        self.fields.iter().find(|field| field.key == key)
+    }
+}
+
 /// Stylesheets and scripts in the plugin's `assets/`, as paths inside it...
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -81,8 +153,8 @@ pub struct Assets {
     pub scripts: Vec<String>,
 }
 
-/// The icons a plugin's block may use in the editor (Lucide names); any other shows as a puzzle piece...
-pub const BLOCK_ICONS: &[&str] = &[
+/// The icons a plugin's blocks and admin pages may use (Lucide names); any other shows as a puzzle piece...
+pub const ICONS: &[&str] = &[
     "blocks",
     "book-open",
     "calendar",
@@ -205,6 +277,8 @@ pub enum ManifestError {
     InvalidBlocks(String),
     #[error("its shortcodes: {0}")]
     InvalidShortcodes(String),
+    #[error("its admin pages: {0}")]
+    InvalidPages(String),
     #[error("its assets: {0:?} isn't a file in assets/ (use a path such as styles/site.css)")]
     InvalidAsset(String),
 }
@@ -249,6 +323,7 @@ impl Manifest {
         fields::check_all(&self.settings).map_err(ManifestError::InvalidSettings)?;
         self.check_blocks().map_err(ManifestError::InvalidBlocks)?;
         self.check_shortcodes().map_err(ManifestError::InvalidShortcodes)?;
+        self.check_pages().map_err(ManifestError::InvalidPages)?;
 
         for asset in self.assets.styles.iter().chain(&self.assets.scripts) {
             if !is_asset_path(asset) {
@@ -291,6 +366,30 @@ impl Manifest {
         Ok(())
     }
 
+    fn check_pages(&self) -> Result<(), String> {
+        if self.pages.len() > 20 {
+            return Err("at most 20 pages".to_owned());
+        }
+        for (index, page) in self.pages.iter().enumerate() {
+            if !is_identifier(&page.slug, '-') {
+                return Err(format!(
+                    "{:?} isn't a page's slug: use lowercase letters, digits and -",
+                    page.slug
+                ));
+            }
+            if self.pages[..index].iter().any(|other| other.slug == page.slug) {
+                return Err(format!("the page {} is declared twice", page.slug));
+            }
+            if page.title.trim().is_empty() {
+                return Err(format!("the page {} has no title", page.slug));
+            }
+            page.check_actions()
+                .map_err(|error| format!("the page {}: {error}", page.slug))?;
+        }
+
+        Ok(())
+    }
+
     fn check_shortcodes(&self) -> Result<(), String> {
         if self.shortcodes.len() > 50 {
             return Err("at most 50 shortcodes".to_owned());
@@ -307,6 +406,34 @@ impl Manifest {
                 .any(|other| other.name == shortcode.name)
             {
                 return Err(format!("the shortcode {} is declared twice", shortcode.name));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+impl AdminPage {
+    fn check_actions(&self) -> Result<(), String> {
+        if self.actions.len() > 50 {
+            return Err("at most 50 actions".to_owned());
+        }
+        for (index, action) in self.actions.iter().enumerate() {
+            if !is_identifier(&action.name, '_') {
+                return Err(format!(
+                    "{:?} isn't an action's name: use lowercase letters, digits and _",
+                    action.name
+                ));
+            }
+            if self.actions[..index].iter().any(|other| other.name == action.name) {
+                return Err(format!("the action {} is declared twice", action.name));
+            }
+            fields::check_all(&action.fields).map_err(|error| format!("the action {}: {error}", action.name))?;
+            if action.fields.iter().any(|field| field.secret) {
+                return Err(format!(
+                    "the action {} has a secret field, which only settings may have",
+                    action.name
+                ));
             }
         }
 
@@ -440,6 +567,55 @@ mod tests {
                 Manifest::parse(&source).unwrap_err(),
                 ManifestError::InvalidHost(host.to_owned()),
                 "{host}"
+            );
+        }
+    }
+
+    #[test]
+    fn admin_pages_are_read_and_checked() {
+        let page = "[[page]]\nslug = \"stats\"\ntitle = \"Statistics\"\n";
+        let manifest = Manifest::parse(&format!(
+            "{MINIMAL}{page}icon = \"rocket\"\n[[page]]\nslug = \"tools\"\ntitle = \"Tools\"\nmenu = \"tools\"\n\
+             role = \"author\"\nicon = \"clock\"\n[[page.action]]\nname = \"clear\"\n"
+        ))
+        .unwrap();
+        assert_eq!(manifest.pages[0].role, Role::Admin);
+        assert_eq!(manifest.pages[0].menu, MenuPlace::Plugin);
+        assert_eq!(manifest.pages[0].icon(), "puzzle");
+        assert_eq!(manifest.pages[1].role, Role::Author);
+        assert_eq!(manifest.pages[1].icon(), "clock");
+        assert!(manifest.pages[1].action("clear").is_some());
+
+        for (pages, expected) in [
+            (format!("{page}{page}"), "declared twice"),
+            (page.replace("stats", "Stats"), "isn't a page's slug"),
+            (page.replace("Statistics", " "), "has no title"),
+            (format!("{page}role = \"guest\"\n"), "unknown variant `guest`"),
+            (format!("{page}menu = \"top\"\n"), "unknown variant `top`"),
+            (
+                format!("{page}[[page.action]]\nname = \"a-b\"\n"),
+                "isn't an action's name",
+            ),
+            (
+                format!(
+                    "{page}[[page.action]]\nname = \"a\"\n[[page.action.field]]\nkey = \"k\"\nlabel = \"K\"\n\
+                     type = \"string\"\nsecret = true\n"
+                ),
+                "only settings may have",
+            ),
+        ] {
+            let error = Manifest::parse(&format!("{MINIMAL}{pages}")).unwrap_err().to_string();
+            assert!(error.contains(expected), "{pages}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_admin_has_every_icon() {
+        let icons = std::fs::read_to_string("resources/views/admin/components/icons.html").unwrap();
+        for icon in ICONS {
+            assert!(
+                icons.contains(&format!("\"{icon}\":")),
+                "{icon}: add it to scripts/icons.mjs"
             );
         }
     }

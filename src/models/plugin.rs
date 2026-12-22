@@ -36,6 +36,7 @@ impl Plugin {
 }
 
 use crate::models::User;
+use crate::support::plugins::manifest::AdminPage;
 
 /// What an admin decided about an installed plugin (`support::plugins`): whether it's on, the permissions they
 /// confirmed, and its settings. `failed_at` and `last_error` say why a plugin that kept failing was turned off.
@@ -79,5 +80,10 @@ pub struct PluginPolicy;
 impl PluginPolicy {
     pub fn manage(user: &User) -> bool {
         user.is_admin()
+    }
+
+    /// A plugin's page is for the role its manifest names and those above it...
+    pub fn open_page(user: &User, page: &AdminPage) -> bool {
+        anvilpress_plugin_api::admin::Role::from(user.role) >= page.role
     }
 }

@@ -10,6 +10,8 @@ pub mod media_library;
 pub mod menus;
 pub mod pages;
 pub mod plugin_activations;
+pub mod plugin_page_actions;
+pub mod plugin_pages;
 pub mod plugin_settings;
 pub mod plugins;
 pub mod posts;

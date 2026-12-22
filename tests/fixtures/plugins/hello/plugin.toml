@@ -60,3 +60,69 @@ name = "boom"
 [assets]
 styles = ["hello.css"]
 scripts = ["hello.js"]
+
+[[page]]
+slug = "notes"
+title = "Notes"
+icon = "message-square"
+role = "author"
+
+[[page.action]]
+name = "add"
+
+[[page.action.field]]
+key = "text"
+label = "Text"
+type = "string"
+required = true
+max_length = 60
+
+[[page.action.field]]
+key = "kind"
+label = "Kind"
+type = "select"
+default = "idea"
+options = [{ value = "idea", label = "Idea" }, { value = "task", label = "Task" }]
+
+[[page.action.field]]
+key = "stars"
+label = "Stars"
+type = "number"
+min = 1
+max = 5
+
+[[page.action.field]]
+key = "urgent"
+label = "Urgent"
+type = "boolean"
+
+[[page.action.field]]
+key = "source"
+label = "Source"
+type = "string"
+
+[[page.action]]
+name = "delete"
+
+[[page.action.field]]
+key = "id"
+label = "Note"
+type = "number"
+required = true
+
+[[page]]
+slug = "look"
+title = "Greeting look"
+menu = "appearance"
+role = "editor"
+
+[[page]]
+slug = "checks"
+title = "Greeting checks"
+menu = "tools"
+role = "author"
+
+[[page]]
+slug = "limits"
+title = "Greeting limits"
+menu = "settings"

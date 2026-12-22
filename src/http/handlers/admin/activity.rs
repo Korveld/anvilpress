@@ -261,6 +261,7 @@ fn summary(action: &str) -> String {
         "plugin.enabled" => "Turned on a plugin",
         "plugin.disabled" => "Turned off a plugin",
         "plugin.settings_updated" => "Changed a plugin's settings",
+        "plugin.action" => "Used a plugin's page",
         "page_cache.cleared" => "Cleared the cached pages",
         "user.role_changed" => "Changed a user's role",
         "user.password_changed" => "Changed a user's password",
@@ -328,6 +329,9 @@ fn details(details: &Value, settings: &SiteSettings) -> Vec<String> {
     }
     if let (Some(name), Some(plugin)) = (details.get("name"), details.get("plugin")) {
         lines.push(format!("Plugin: {} ({})", text(name), text(plugin)));
+    }
+    if let (Some(page), Some(action)) = (details.get("page"), details.get("action")) {
+        lines.push(format!("Page: {}, action: {}", text(page), text(action)));
     }
     if let Some(Value::Array(permissions)) = details.get("permissions") {
         let permissions: Vec<String> = permissions.iter().map(text).collect();

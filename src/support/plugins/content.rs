@@ -8,7 +8,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use anvilpress_plugin_api::{BlockRequest, RENDER_BLOCK, RENDER_SHORTCODE, Rendering, ShortcodeRequest};
+use anvilpress_plugin_api::{BlockRequest, RENDER_BLOCK, RENDER_SHORTCODE, Rendered, Rendering, ShortcodeRequest};
 use laravel::context;
 use serde_json::Map;
 
@@ -184,28 +184,9 @@ fn escape(text: &str) -> String {
 impl InstalledPlugin {
     /// Calls `render_block` or `render_shortcode` and returns the cleaned HTML; a failure counts like a hook's...
     pub async fn render(&self, export: &str, request: &impl serde::Serialize) -> Option<String> {
-        let input = match serde_json::to_value(request) {
-            Ok(input) => input,
-            Err(error) => {
-                tracing::error!(plugin = %self.slug, %error, "couldn't serialize a render request");
-                return None;
-            }
-        };
-        let answer = self.call(export, &input).await.and_then(|output| {
-            serde_json::from_slice::<anvilpress_plugin_api::Rendered>(&output)
-                .map_err(|error| format!("{export} didn't answer with HTML: {error}"))
-        });
-
-        match answer {
-            Ok(rendered) => {
-                self.succeeded();
-                Some(hooks::clean(&rendered.html))
-            }
-            Err(error) => {
-                self.failed(&error).await;
-                None
-            }
-        }
+        self.ask(export, request, |rendered: Rendered| Ok(hooks::clean(&rendered.html)))
+            .await
+            .ok()
     }
 }
 

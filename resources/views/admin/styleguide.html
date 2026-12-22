@@ -103,6 +103,10 @@
         {{ ui.pagination(paginator) }}
     </section>
 
+    {% call ui.card("Tabs") %}
+        {{ ui.tabs("Sample sections", [["General", "#", true], ["Reading", "#", false]]) }}
+    {% endcall %}
+
     {% call ui.card("Confirmation dialog") %}
         <div class="flex flex-wrap gap-3">
             {{ ui.confirm("Delete this post?", "The post and its links to categories and tags are removed. This can't be undone.") }}

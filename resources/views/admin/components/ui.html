@@ -29,15 +29,20 @@
     block w-full rounded-md border bg-surface px-3 py-2 text-sm text-fg placeholder:text-fg-muted focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30 {{ "border-danger" if message else "border-line-strong" }}
 {%- endmacro %}
 
+{# A control's name as `old` and `error` know it: `settings[tone]` is settings.tone. #}
+{% macro path(name) -%}
+    {{ name|replace("[", ".")|replace("]", "") }}
+{%- endmacro %}
+
 {% macro input(name, label, value=none, type="text", hint=none, error_message=none, attrs={}) -%}
-    {%- set message = error_message or error(name) -%}
+    {%- set message = error_message or error(path(name)) -%}
     <div class="space-y-1.5">
         <label for="field-{{ name }}" class="block text-sm font-medium text-fg">{{ label }}</label>
         <input {{ attributes(attrs).merge({
             "id": "field-" ~ name,
             "name": name,
             "type": type,
-            "value": none if type == "password" else old(name, value),
+            "value": none if type == "password" else old(path(name), value),
             "aria-invalid": "true" if message else none,
             "aria-describedby": "field-" ~ name ~ "-message" if (message or hint) else none,
         }, class=control_classes(message)) }}>
@@ -46,7 +51,7 @@
 {%- endmacro %}
 
 {% macro textarea(name, label, value=none, rows=6, hint=none, error_message=none, attrs={}) -%}
-    {%- set message = error_message or error(name) -%}
+    {%- set message = error_message or error(path(name)) -%}
     <div class="space-y-1.5">
         <label for="field-{{ name }}" class="block text-sm font-medium text-fg">{{ label }}</label>
         <textarea {{ attributes(attrs).merge({
@@ -55,15 +60,15 @@
             "rows": rows,
             "aria-invalid": "true" if message else none,
             "aria-describedby": "field-" ~ name ~ "-message" if (message or hint) else none,
-        }, class=control_classes(message)) }}>{{ old(name, value) or "" }}</textarea>
+        }, class=control_classes(message)) }}>{{ old(path(name), value) or "" }}</textarea>
         {{ field_message(name, message, hint) }}
     </div>
 {%- endmacro %}
 
 {# options: a list of [value, label] pairs. #}
 {% macro select(name, label, options, selected=none, hint=none, error_message=none, attrs={}) -%}
-    {%- set message = error_message or error(name) -%}
-    {%- set current = old(name, selected) -%}
+    {%- set message = error_message or error(path(name)) -%}
+    {%- set current = old(path(name), selected) -%}
     <div class="space-y-1.5">
         <label for="field-{{ name }}" class="block text-sm font-medium text-fg">{{ label }}</label>
         <select {{ attributes(attrs).merge({
@@ -88,7 +93,7 @@
             "name": name,
             "type": "checkbox",
             "value": "1",
-            "checked": (old(name, "1" if checked else "0")|string) == "1",
+            "checked": (old(path(name), "1" if checked else "0")|string) == "1",
         }, class="mt-0.5 size-4 rounded border-line-strong accent-accent") }}>
         <div>
             <label for="field-{{ name }}" class="text-sm font-medium text-fg">{{ label }}</label>
@@ -118,6 +123,23 @@
         {%- endif %}
         {%- if message %}<p class="text-sm text-danger">{{ message }}</p>{% endif %}
     </fieldset>
+{%- endmacro %}
+
+{# The control of a field a plugin declares (`support::plugins::fields::FormField`), sent as group[key]. #}
+{% macro plugin_field(group, field) -%}
+    {%- set name = group ~ "[" ~ field.key ~ "]" -%}
+    {%- set hint = "Saved. Leave it empty to keep it." if field.saved else (field.description or none) -%}
+    {%- if field.type == "boolean" -%}
+        {{ checkbox(name, field.label, checked=field.value, hint=hint) }}
+    {%- elif field.type == "select" -%}
+        {{ select(name, field.label, field.choices, selected=field.value, hint=hint) }}
+    {%- elif field.type == "text" -%}
+        {{ textarea(name, field.label, value=field.value, rows=4, hint=hint, attrs={"maxlength": field.max_length or 10000}) }}
+    {%- elif field.type == "number" -%}
+        {{ input(name, field.label, value=field.value, type="number", hint=hint, attrs={"min": field.min, "max": field.max, "step": "any", "required": field.required, "class": "max-w-40"}) }}
+    {%- else -%}
+        {{ input(name, field.label, value=field.value, type="password" if field.secret else "text", hint=hint, attrs={"maxlength": field.max_length or 255, "required": field.required and not field.saved, "autocomplete": "off" if field.secret else none}) }}
+    {%- endif -%}
 {%- endmacro %}
 
 {# tone: neutral, accent, success, warning or danger. #}
@@ -208,23 +230,33 @@
     {%- if session("error") %}{{ alert(session("error"), "danger") }}{% endif %}
 {%- endmacro %}
 
-{# A trigger button and a modal that sends DELETE to `action`; without an action the dialog only closes.
+{# Links between views of the same thing; items: a list of [label, address, active]. #}
+{% macro tabs(label, items) -%}
+    <nav aria-label="{{ label }}" class="flex flex-wrap gap-1 border-b border-line">
+        {%- for item in items %}
+            <a href="{{ item[1] }}" {% if item[2] %}aria-current="page"{% endif %}
+               class="-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium {{ "border-brand text-fg" if item[2] else "border-transparent text-fg-secondary hover:text-fg" }}">{{ item[0] }}</a>
+        {%- endfor %}
+    </nav>
+{%- endmacro %}
+
+{# A trigger button and a modal that sends `method` to `action`; without an action the dialog only closes.
    Called as a block ({% call ui.confirm(...) %}…{% endcall %}), its content adds fields to the form. #}
-{% macro confirm(title, message, action=none, trigger="Delete", confirm_label="Delete") -%}
+{% macro confirm(title, message, action=none, trigger="Delete", confirm_label="Delete", method="DELETE", variant="danger") -%}
     <div x-data="confirmDialog">
-        {{ button(trigger, "danger", attrs={"x-on:click": "open()"}) }}
+        {{ button(trigger, variant, attrs={"x-on:click": "open()"}) }}
         <dialog x-ref="dialog" class="m-auto w-full max-w-md rounded-lg border border-line bg-surface p-0 text-fg shadow-xl">
             <form method="{{ "POST" if action else "dialog" }}" {% if action %}action="{{ action }}"{% endif %} class="space-y-4 p-6">
                 {%- if action %}
                     {{ csrf_field() }}
-                    <input type="hidden" name="_method" value="DELETE">
+                    {%- if method != "POST" %}<input type="hidden" name="_method" value="{{ method }}">{% endif %}
                 {%- endif %}
                 <h2 class="text-base font-semibold">{{ title }}</h2>
                 <p class="text-sm text-fg-secondary">{{ message }}</p>
                 {%- if caller is defined %}{{ caller() }}{% endif %}
                 <div class="flex justify-end gap-2">
                     {{ button("Cancel", "secondary", attrs={"x-on:click": "close()"}) }}
-                    {{ button(confirm_label, "danger", attrs={"type": "submit"}) }}
+                    {{ button(confirm_label, "danger" if variant == "danger" else "primary", attrs={"type": "submit"}) }}
                 </div>
             </form>
         </dialog>

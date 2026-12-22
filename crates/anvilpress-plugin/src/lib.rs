@@ -27,7 +27,7 @@
 pub use anvilpress_plugin_api as api;
 pub use anvilpress_plugin_api::{
     API_VERSION, Block, BlockRequest, Destination, Document, Entry, Excerpting, Kind, MediaFile, MetaTag, PageDraft,
-    PluginBlock, PostDraft, PublicPage, Rejection, Rendering, Saving, ShortcodeRequest, Status, hooks,
+    PluginBlock, PostDraft, PublicPage, Rejection, Rendering, Saving, ShortcodeRequest, Status, admin, hooks,
 };
 
 pub mod content;
@@ -47,7 +47,8 @@ pub type Error = extism_pdk::Error;
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Refuses the save a `post.saving` or `page.saving` handler was given: the editor shows `message` on `field`
-/// (`title`, `slug`, `excerpt` or `content`). Return it as the handler's error: `return Err(reject(…))`.
+/// (`title`, `slug`, `excerpt` or `content`). From an [`admin_action!`] handler, `field` is one of the action's
+/// fields. Return it as the handler's error: `return Err(reject(…))`.
 pub fn reject(field: impl Into<String>, message: impl Into<String>) -> Error {
     Error::new(__private::Rejected(Rejection {
         field: field.into(),
@@ -102,9 +103,33 @@ macro_rules! render_shortcode {
     };
 }
 
+/// Exports the plugin's admin pages: `admin_page!(|request| …)`. The handler gets an [`admin::PageRequest`]
+/// (`request.page` says which of the manifest's pages) and returns an [`admin::Page`] of components.
+#[macro_export]
+macro_rules! admin_page {
+    ($handler:expr $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn admin_page() -> i32 {
+            $crate::__private::answer::<$crate::admin::PageRequest, $crate::admin::Page>($handler)
+        }
+    };
+}
+
+/// Exports the actions of the plugin's admin pages: `admin_action!(|request| …)`. The handler gets an
+/// [`admin::ActionRequest`] and returns an [`admin::ActionReply`]; [`reject`] puts a message on a field.
+#[macro_export]
+macro_rules! admin_action {
+    ($handler:expr $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn admin_action() -> i32 {
+            $crate::__private::admin_action($handler)
+        }
+    };
+}
+
 pub mod prelude {
     pub use crate::{
-        Document, Entry, Error, Kind, MediaFile, MetaTag, Result, Status, action, content, filter, http, log, reject,
-        render_block, render_shortcode, settings, storage,
+        Document, Entry, Error, Kind, MediaFile, MetaTag, Result, Status, action, admin, admin_action, admin_page,
+        content, filter, http, log, reject, render_block, render_shortcode, settings, storage,
     };
 }

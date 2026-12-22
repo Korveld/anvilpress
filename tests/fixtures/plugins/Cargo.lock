@@ -127,6 +127,7 @@ name = "hello"
 version = "0.1.0"
 dependencies = [
  "anvilpress-plugin",
+ "serde",
  "serde_json",
 ]
 

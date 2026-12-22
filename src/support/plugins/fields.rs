@@ -1,5 +1,5 @@
-//! Fields a plugin declares for an admin to fill in: its settings now, and later its blocks' attributes, its admin
-//! pages' forms and its panels. A field has a type, a label and limits; values come from forms as text and are
+//! Fields a plugin declares for people to fill in: its settings, its blocks' attributes and its admin pages' forms.
+//! A field has a type, a label and limits; values come from forms as text and are
 //! checked here, on the server, before anything is stored or handed to the plugin.
 
 use serde::{Deserialize, Serialize};
@@ -160,6 +160,16 @@ impl Field {
         Ok(Some(value))
     }
 
+    /// Whether a plugin may put `value` in this field of a form: only its kind counts, since a form may show a value
+    /// that has to change before it's sent...
+    pub fn shows(&self, value: &Value) -> bool {
+        match self.kind {
+            FieldType::Boolean => value.is_boolean(),
+            FieldType::Number => value.is_number(),
+            FieldType::String | FieldType::Text | FieldType::Select => value.is_string(),
+        }
+    }
+
     fn check_value(&self, value: &Value) -> Result<(), String> {
         match (self.kind, value) {
             (FieldType::String | FieldType::Text, Value::String(text)) => {
@@ -193,6 +203,68 @@ impl Field {
             _ => Err(format!("{} has a value of the wrong kind.", self.label)),
         }
     }
+}
+
+/// A field as a form shows it (`ui.plugin_field`)...
+#[derive(Debug, Serialize)]
+pub struct FormField<'a> {
+    #[serde(flatten)]
+    field: &'a Field,
+    /// What it shows now; never a secret...
+    value: Option<Value>,
+    /// Whether a secret has a value saved...
+    saved: bool,
+    /// The options as the select shows them, over the field's own...
+    choices: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> FormField<'a> {
+    /// The field with `value`, or its default without one...
+    pub fn new(field: &'a Field, value: Option<&Value>) -> Self {
+        Self {
+            field,
+            value: value.or(field.default.as_ref()).filter(|_| !field.secret).cloned(),
+            saved: field.secret && value.is_some(),
+            choices: field
+                .options
+                .iter()
+                .map(|choice| (choice.value.as_str(), choice.label.as_str()))
+                .collect(),
+        }
+    }
+}
+
+/// A value as a form sends it back...
+pub fn as_input(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Bool(on) => if *on { "1" } else { "0" }.to_owned(),
+        other => other.to_string(),
+    }
+}
+
+/// Reads what was sent for a group of fields, or says what's wrong by field. Forms send text; a value of another kind
+/// comes from JSON and must be of the field's...
+pub fn read_all(fields: &[Field], input: &Map<String, Value>) -> Result<Map<String, Value>, Vec<(String, String)>> {
+    let mut values = Map::new();
+    let mut errors = Vec::new();
+
+    for field in fields {
+        let read = match input.get(&field.key) {
+            None | Some(Value::Null) => field.read(None),
+            Some(Value::String(text)) => field.read(Some(text)),
+            Some(value) => field.accept(Some(value)),
+        };
+        match read {
+            Ok(Some(value)) => {
+                values.insert(field.key.clone(), value);
+            }
+            Ok(None) => {}
+            Err(message) => errors.push((field.key.clone(), message)),
+        }
+    }
+
+    if errors.is_empty() { Ok(values) } else { Err(errors) }
 }
 
 /// Whole numbers stay whole, so a plugin reading `200` doesn't get `200.0`...

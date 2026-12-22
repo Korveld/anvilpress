@@ -14,15 +14,18 @@ use std::sync::{Arc, RwLock};
 use laravel::container::Registrar;
 use laravel::model::update;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 pub mod content;
 pub mod fields;
 mod host;
 pub mod manifest;
+pub mod pages;
 pub mod runtime;
 pub mod shortcodes;
 
+use anvilpress_plugin_api::admin::{ADMIN_ACTION, ADMIN_PAGE};
 use anvilpress_plugin_api::{RENDER_BLOCK, RENDER_SHORTCODE};
 use manifest::{MAX_MANIFEST_BYTES, Manifest, ManifestError, Subscription};
 use runtime::{Identity, Limits, Runtime};
@@ -123,6 +126,12 @@ impl InstalledPlugin {
         }
         if !manifest.shortcodes.is_empty() {
             needed.push(("shortcodes".to_owned(), RENDER_SHORTCODE.to_owned()));
+        }
+        if !manifest.pages.is_empty() {
+            needed.push(("admin pages".to_owned(), ADMIN_PAGE.to_owned()));
+        }
+        if manifest.pages.iter().any(|page| !page.actions.is_empty()) {
+            needed.push(("admin pages' actions".to_owned(), ADMIN_ACTION.to_owned()));
         }
         for (hook, export) in needed {
             if !runtime.exports(&export) {
@@ -277,6 +286,30 @@ impl InstalledPlugin {
         let input = serde_json::to_vec(input).map_err(|error| error.to_string())?;
 
         self.runtime.call(export, input).await
+    }
+
+    /// Calls one of the plugin's functions and reads its answer with `check`; a call that fails or an answer that
+    /// isn't what was asked for counts towards turning the plugin off...
+    pub async fn ask<A: DeserializeOwned, T>(
+        &self,
+        export: &str,
+        request: &impl Serialize,
+        check: impl FnOnce(A) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let input = serde_json::to_value(request).map_err(|error| error.to_string())?;
+        let answer = self.call(export, &input).await.and_then(|output| {
+            serde_json::from_slice::<A>(&output)
+                .map_err(|error| error.to_string())
+                .and_then(check)
+                .map_err(|error| format!("{export} answered with something else: {error}"))
+        });
+
+        match &answer {
+            Ok(_) => self.succeeded(),
+            Err(error) => self.failed(error).await,
+        }
+
+        answer
     }
 
     fn succeeded(&self) {

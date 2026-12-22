@@ -30,6 +30,8 @@ struct PluginCard {
     /// The titles of the blocks it adds to the editor...
     blocks: Vec<String>,
     shortcodes: Vec<String>,
+    /// The titles of its pages in the admin...
+    pages: Vec<String>,
     has_settings: bool,
     last_error: Option<String>,
     failed_at: Option<Timestamp>,
@@ -81,6 +83,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, installed: Inject<P
                     .iter()
                     .map(|shortcode| shortcode.name.clone())
                     .collect(),
+                pages: manifest.pages.iter().map(|page| page.title.clone()).collect(),
                 has_settings: !manifest.settings.is_empty(),
                 last_error: plugin
                     .last_error()

@@ -79,3 +79,113 @@ render_shortcode!(|shortcode| match shortcode.name.as_str() {
     )),
     _ => Err(Error::msg("boom")),
 });
+
+// Admin pages: notes kept in the storage, with every component, and three pages that only say who opened them...
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Note {
+    id: u64,
+    text: String,
+    kind: String,
+    urgent: bool,
+}
+
+fn notes() -> Result<Vec<Note>> {
+    Ok(storage::get("notes")?.unwrap_or_default())
+}
+
+const PER_PAGE: u32 = 2;
+
+admin_page!(|request| {
+    use admin::{Button, Cell, Component, Form, Link, Page, Stat, Tab, Table, Tone, Variant};
+
+    if request.page != "notes" {
+        return Ok(Page::new([Component::text(format!(
+            "{} opened {} as {:?}",
+            request.user.name, request.page, request.user.role
+        ))]));
+    }
+
+    let kind = request.query.get("kind").cloned().unwrap_or_default();
+    let all = notes()?;
+    let found: Vec<&Note> = all.iter().filter(|note| kind.is_empty() || note.kind == kind).collect();
+    let page = request.page_number();
+    let mut table = Table::new(["Note", "Kind", "Urgent", ""])
+        .empty("No notes yet.")
+        .paginate(page, PER_PAGE, found.len() as u64);
+    for note in found
+        .iter()
+        .skip((page as usize - 1) * PER_PAGE as usize)
+        .take(PER_PAGE as usize)
+    {
+        table = table.row([
+            Cell::text(&note.text),
+            Cell::link(&note.kind, Link::page("notes").query("kind", &note.kind)),
+            Cell::badge(
+                if note.urgent { "Yes" } else { "No" },
+                if note.urgent { Tone::Danger } else { Tone::Neutral },
+            ),
+            Cell::buttons([Button::action("Delete", "delete")
+                .value("id", note.id)
+                .variant(Variant::Danger)
+                .confirm("Delete this note?", note.text.clone())]),
+        ]);
+    }
+
+    Ok(Page::new([
+        Component::heading(format!("Notes for {}", request.user.name)),
+        Component::alert("Everyone who writes here sees them.", Tone::Warning),
+        Component::stats([Stat::new("Notes", all.len()).note("Of every kind")]),
+        Component::tabs(
+            "Kinds",
+            [
+                Tab::new("All", Link::page("notes"), kind.is_empty()),
+                Tab::new("Tasks", Link::page("notes").query("kind", "task"), kind == "task"),
+            ],
+        ),
+        table.into(),
+        Form::new("add")
+            .title("New note")
+            .submit("Add the note")
+            .value("stars", 3)
+            .hidden("source", "form & page")
+            .into(),
+        Component::buttons([
+            Button::link("Your posts", Link::admin("/admin/posts?status=draft")),
+            Button::action("Delete the first", "delete").value("id", 1),
+        ]),
+    ]))
+});
+
+admin_action!(|request| {
+    use admin::{ActionReply, Link};
+
+    let mut notes = notes()?;
+    match request.action.as_str() {
+        "add" => {
+            let text = request.data["text"].as_str().unwrap_or_default().to_owned();
+            match text.as_str() {
+                "Forbidden" => return Err(reject("text", "Hello doesn't allow that note.")),
+                "Lost" => return Err(reject("source", "Hello lost the source.")),
+                "Broken" => return Err(Error::msg("the notebook burned")),
+                _ => {}
+            }
+            notes.push(Note {
+                id: notes.iter().map(|note| note.id).max().unwrap_or(0) + 1,
+                text,
+                kind: request.data["kind"].as_str().unwrap_or_default().to_owned(),
+                urgent: request.data["urgent"] == true,
+            });
+            storage::set("notes", &notes)?;
+            Ok(ActionReply::done("Note added."))
+        }
+        _ => {
+            let before = notes.len();
+            notes.retain(|note| Some(note.id) != request.data["id"].as_u64());
+            if notes.len() == before {
+                return Err(reject("id", "That note is gone already."));
+            }
+            storage::set("notes", &notes)?;
+            Ok(ActionReply::done("Note deleted.").to(Link::page("notes").query("kind", "task & idea")))
+        }
+    }
+});

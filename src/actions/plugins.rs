@@ -6,10 +6,12 @@ use laravel::model::update;
 use laravel::validation::InvalidInput;
 use serde_json::{Map, Value, json};
 
-use crate::models::Plugin;
+use crate::models::{Plugin, User};
 use crate::support::activity;
 use crate::support::page_cache;
-use crate::support::plugins::{InstalledPlugin, Plugins};
+use crate::support::plugins::manifest::{AdminPage, PageAction};
+use crate::support::plugins::pages::Outcome;
+use crate::support::plugins::{InstalledPlugin, Plugins, fields};
 
 /// Turns a plugin on once an admin confirmed exactly the permissions it asks for now; otherwise says why not: the list
 /// they saw is no longer the plugin's (it was updated in between), or a plugin that's on has one of its shortcodes...
@@ -130,4 +132,34 @@ pub async fn save_settings(
     activity::record_changes("plugin.settings_updated", plugin.subject(&row), &changed).await?;
 
     Ok(Ok(()))
+}
+
+/// Checks what a plugin's page sent against the action's fields and has the plugin carry it out. The plugin may have
+/// changed what it shows on the site, so the cached pages go; the log names the action, never its data. The inner
+/// error is the plugin's failure.
+pub async fn run_page_action(
+    plugin: &Arc<InstalledPlugin>,
+    page: &AdminPage,
+    action: &PageAction,
+    user: &User,
+    input: &Map<String, Value>,
+) -> laravel::Result<Result<Outcome, String>> {
+    let data = match fields::read_all(&action.fields, input) {
+        Ok(data) => data,
+        Err(errors) => return Ok(Ok(Outcome::Refused(errors.into_iter().collect()))),
+    };
+
+    let outcome = plugin.carry_out(page, action, user, data).await;
+    if let Ok(Outcome::Done { .. }) = &outcome {
+        page_cache::flush().await?;
+        let row = Plugin::for_slug(&plugin.slug).await?;
+        activity::record(
+            "plugin.action",
+            Some(plugin.subject(&row)),
+            json!({ "plugin": plugin.slug, "page": page.slug, "action": action.name }),
+        )
+        .await?;
+    }
+
+    Ok(outcome)
 }

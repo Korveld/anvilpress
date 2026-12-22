@@ -17,6 +17,13 @@
     ["Settings", "/admin/settings", "settings", false, can_manage_settings],
     ["Styleguide", "/admin/styleguide", "palette", false, true],
 ] %}
+{% macro nav_link(label, path, name, active) -%}
+    <a href="{{ url(path) }}"
+       {% if active %}aria-current="page"{% endif %}
+       class="relative flex items-center gap-3 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium {{ "bg-accent-subtle text-accent-fg md:before:absolute md:before:inset-y-1 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-full md:before:bg-brand" if active else "text-fg-secondary hover:bg-elevated hover:text-fg" }}">
+        {{- icon(name) }}{{ label -}}
+    </a>
+{%- endmacro %}
 <!DOCTYPE html>
 <html lang="en">
     <head>
@@ -31,14 +38,24 @@
                     <span class="text-lg font-bold tracking-tight text-fg">Anvil<span class="text-brand">Press</span></span>
                 </a>
 
-                <nav aria-label="Main" class="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:py-4">
-                    {%- for item in nav_items if item[4] %}
-                        {%- set active = (current_path == item[1] or current_path == item[1] ~ "/") if item[3] else current_path is startingwith(item[1]) %}
-                        <a href="{{ url(item[1]) }}"
-                           {% if active %}aria-current="page"{% endif %}
-                           class="relative flex items-center gap-3 whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium {{ "bg-accent-subtle text-accent-fg md:before:absolute md:before:inset-y-1 md:before:-left-3 md:before:w-[3px] md:before:rounded-r-full md:before:bg-brand" if active else "text-fg-secondary hover:bg-elevated hover:text-fg" }}">
-                            {{- icon(item[2]) }}{{ item[0] -}}
-                        </a>
+                <nav aria-label="Main" class="flex gap-1 overflow-x-auto px-3 pb-3 md:flex-1 md:flex-col md:overflow-y-auto md:py-4">
+                    {#- Plugins' pages follow the item of their place, which their readers may not see themselves. #}
+                    {%- for item in nav_items %}
+                        {%- if item[4] %}
+                            {%- set active = (current_path == item[1] or current_path == item[1] ~ "/") if item[3] else current_path is startingwith(item[1]) %}
+                            {{ nav_link(item[0], item[1], item[2], active) }}
+                        {%- endif %}
+                        {%- for page in {"/admin/menus": plugin_menu.appearance, "/admin/settings": plugin_menu.settings}[item[1]] or [] %}
+                            {{ nav_link(page.title, page.path, page.icon, current_path == page.path) }}
+                        {%- endfor %}
+                    {%- endfor %}
+                    {%- for group in plugin_menu.groups %}
+                        <div role="group" aria-label="{{ group.title }}" class="flex gap-1 md:mt-3 md:flex-col">
+                            <p aria-hidden="true" class="hidden truncate px-3 py-1 text-xs font-medium text-fg-muted md:block">{{ group.title }}</p>
+                            {%- for page in group.items %}
+                                {{ nav_link(page.title, page.path, page.icon, current_path == page.path) }}
+                            {%- endfor %}
+                        </div>
                     {%- endfor %}
                     <a href="{{ url("/") }}" class="flex items-center gap-3 whitespace-nowrap rounded-md px-3 py-2 text-sm text-fg-muted hover:bg-elevated hover:text-fg md:mt-auto">
                         {{- icon("external-link") }}View site

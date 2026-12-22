@@ -64,3 +64,22 @@ key = "api_key"
 label = "API key"
 type = "string"
 secret = true
+
+[[page]]
+slug = "greetings"
+title = "Greetings"
+icon = "megaphone"
+role = "editor"
+
+[[page.action]]
+name = "greet"
+
+[[page.action.field]]
+key = "name"
+label = "Name"
+type = "string"
+required = true
+max_length = 40
+
+[[page.action]]
+name = "stop"

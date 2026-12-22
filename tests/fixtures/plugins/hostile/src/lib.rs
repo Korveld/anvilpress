@@ -69,3 +69,37 @@ pub fn post_saving(input: String) -> FnResult<String> {
 pub fn page_after_content(_input: String) -> FnResult<String> {
     Ok(format!(r#"{{"value":"{}"}}"#, "x".repeat(5 * 1024 * 1024)))
 }
+
+/// Admin pages that hang, or hold what a page may not...
+#[plugin_fn]
+pub fn admin_page(input: String) -> FnResult<String> {
+    let request: serde_json::Value = serde_json::from_str(&input)?;
+    let component = match request["page"].as_str().unwrap_or_default() {
+        "loop" => loop {
+            std::hint::black_box(&request);
+        },
+        "html" => json!({ "type": "html", "html": "<script>alert(1)</script>" }),
+        "outside" => json!({ "type": "buttons", "items": [
+            { "label": "Go", "link": { "admin": "https://evil.example/admin/" } },
+        ] }),
+        "script" => json!({ "type": "tabs", "label": "Tabs", "items": [
+            { "label": "Go", "link": { "admin": "javascript:alert(1)" } },
+        ] }),
+        "undeclared" => json!({ "type": "form", "action": "format_disk" }),
+        "fields" => json!({ "type": "form", "action": "go", "hidden": { "role": "admin" } }),
+        "uneven" => json!({ "type": "table", "columns": ["One"], "rows": [["a", "b"]] }),
+        _ => return Ok("not json".to_owned()),
+    };
+
+    Ok(json!({ "components": [component] }).to_string())
+}
+
+/// Sends people away from the admin after an action, or panics...
+#[plugin_fn]
+pub fn admin_action(input: String) -> FnResult<String> {
+    if input.contains("panic") {
+        panic!("the plugin gave up");
+    }
+
+    Ok(json!({ "done": { "to": { "admin": "//evil.example/admin/" } } }).to_string())
+}

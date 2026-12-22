@@ -80,6 +80,11 @@ pub fn routes(route: &mut Router) {
                 route.delete("/plugins/{plugin}/activation", admin::plugin_activations::destroy);
                 route.get("/plugins/{plugin}/settings", admin::plugin_settings::edit);
                 route.put("/plugins/{plugin}/settings", admin::plugin_settings::update);
+                route.get("/p/{plugin}/{plugin_page}", admin::plugin_pages::show);
+                route.post(
+                    "/p/{plugin}/{plugin_page}/{plugin_action}",
+                    admin::plugin_page_actions::store,
+                );
                 route.get("/themes", admin::themes::index);
                 route.post("/themes/{theme}/activation", admin::theme_activations::store);
                 route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);

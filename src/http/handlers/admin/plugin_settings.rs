@@ -4,25 +4,11 @@ use laravel::auth::Authenticated;
 use laravel::container::Inject;
 use laravel::prelude::*;
 use laravel::view::View;
-use serde::Serialize;
-use serde_json::Value;
 
 use crate::actions;
 use crate::models::{Plugin, PluginPolicy, User};
 use crate::support::plugins::Plugins;
-use crate::support::plugins::fields::{Field, FieldType};
-
-/// A field of the settings form, with what it shows now...
-#[derive(Serialize)]
-struct FormField<'a> {
-    #[serde(flatten)]
-    field: &'a Field,
-    /// The saved value, or the default; never a secret's...
-    value: Option<Value>,
-    /// Whether a secret has a value saved...
-    saved: bool,
-    options: Vec<(String, String)>,
-}
+use crate::support::plugins::fields::FormField;
 
 pub async fn edit(
     Authenticated(user): Authenticated<User>,
@@ -41,22 +27,7 @@ pub async fn edit(
     let fields: Vec<FormField> = manifest
         .settings
         .iter()
-        .map(|field| FormField {
-            field,
-            value: match field.secret {
-                true => None,
-                false => saved.get(&field.key).or(field.default.as_ref()).cloned(),
-            },
-            saved: field.secret && saved.contains_key(&field.key),
-            options: match field.kind {
-                FieldType::Select => field
-                    .options
-                    .iter()
-                    .map(|choice| (choice.value.clone(), choice.label.clone()))
-                    .collect(),
-                _ => Vec::new(),
-            },
-        })
+        .map(|field| FormField::new(field, saved.get(&field.key)))
         .collect();
     let name = &manifest.name;
 

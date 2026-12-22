@@ -55,6 +55,7 @@ async fn admins_see_installed_and_broken_plugins(app: Application) -> laravel::R
         .assert_see("Send requests to api.example.com")
         .assert_see("Blocks")
         .assert_see("Greeting")
+        .assert_see("Admin pages")
         .assert_see("Off")
         .assert_see("Turn on Greeter?")
         .assert_see_html(r#"<input type="hidden" name="permissions[]" value="http:api.example.com">"#)
@@ -242,6 +243,22 @@ async fn settings_are_checked_and_secrets_are_kept_hidden(app: Application) -> l
             ("settings.words_per_minute", "Words per minute must be at least 50."),
             ("settings.tone", "Choose one of the options for Tone."),
         ]);
+    // The form comes back with what was typed...
+    app.put("/admin/plugins/greeter/settings")
+        .acting_as(&admin)
+        .header("referer", "http://localhost/admin/plugins/greeter/settings")
+        .form([
+            ("settings[greeting]", "Ahoy"),
+            ("settings[words_per_minute]", "10"),
+            ("settings[tone]", "formal"),
+            ("settings[loud]", "1"),
+        ])
+        .follow_redirects()
+        .await
+        .assert_see("Words per minute must be at least 50.")
+        .assert_see_html(r#"value="Ahoy""#)
+        .assert_see_html(r#"<option value="formal" selected>Formal</option>"#)
+        .assert_see_html("checked");
     app.assert_database_count("plugins", 1).await;
     assert_eq!(Plugin::query().first_or_fail().await?.saved_settings().len(), 0);
 

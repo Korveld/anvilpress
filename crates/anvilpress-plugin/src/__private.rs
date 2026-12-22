@@ -1,10 +1,13 @@
 //! What the export macros expand to. Not a public interface: use `filter!` and `action!`.
 
-use anvilpress_plugin_api::{Action, ActionInput, Filter, FilterInput, Rejection, Reply};
+use std::collections::BTreeMap;
+
+use anvilpress_plugin_api::admin::{ActionReply, ActionRequest};
+use anvilpress_plugin_api::{Action, ActionInput, Filter, FilterInput, Rejection, Rendered, Reply};
 
 use crate::{Error, Result};
 
-/// A `post.saving` or `page.saving` handler's refusal, carried as its error...
+/// A `post.saving`, `page.saving` or admin action handler's refusal, carried as its error...
 #[derive(Debug)]
 pub struct Rejected(pub Rejection);
 
@@ -43,12 +46,32 @@ pub fn action<H: Action>(handler: impl FnOnce(H::Payload) -> Result<()>) -> i32 
 }
 
 pub fn render<R: serde::de::DeserializeOwned>(handler: impl FnOnce(R) -> Result<String>) -> i32 {
+    answer(|request| {
+        Ok(Rendered {
+            html: handler(request)?,
+        })
+    })
+}
+
+pub fn admin_action(handler: impl FnOnce(ActionRequest) -> Result<ActionReply>) -> i32 {
+    answer(|request| {
+        handler(request).or_else(|error| {
+            let Rejected(rejection) = error.downcast::<Rejected>()?;
+            Ok(ActionReply::Errors(BTreeMap::from([(
+                rejection.field,
+                rejection.message,
+            )])))
+        })
+    })
+}
+
+/// Reads a request, and answers with what the handler makes of it...
+pub fn answer<R: serde::de::DeserializeOwned, A: serde::Serialize>(handler: impl FnOnce(R) -> Result<A>) -> i32 {
     finish((|| {
         let input: Vec<u8> = extism_pdk::input()?;
         let request = serde_json::from_slice::<R>(&input)?;
-        let html = handler(request)?;
 
-        Ok(serde_json::to_vec(&anvilpress_plugin_api::Rendered { html })?)
+        Ok(serde_json::to_vec(&handler(request)?)?)
     })())
 }
 

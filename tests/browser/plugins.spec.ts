@@ -42,6 +42,20 @@ test('an admin turns a plugin on, and its block goes into a post from the block 
     await page.goto(`/blog/${title.toLowerCase().replace(/\s+/g, '-')}`);
     await expect(page.locator('.content .greeter')).toHaveText('Greetings from a plugin');
 
+    // Its page in the admin, under its name in the menu: a form the server checks, and an action to confirm first...
+    await page.goto('/admin');
+    await page.getByRole('group', { name: 'Greeter' }).getByRole('link', { name: 'Greetings' }).click();
+    await expect(page.getByText('Greetings are going out.')).toBeVisible();
+    await page.getByLabel('Name').fill('Ada');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText('The greeter did it.')).toBeVisible();
+    await page.getByRole('button', { name: 'Stop greeting' }).click();
+    const confirmation = page.getByRole('dialog');
+    await expect(confirmation.getByText('Readers will miss it.')).toBeVisible();
+    await confirmation.getByRole('button', { name: 'Stop greeting' }).click();
+    await expect(page.getByText('The greeter did it.')).toBeVisible();
+    await expect(confirmation).toBeHidden();
+
     // Off again, the block stays in the post and shows nothing...
     await page.goto('/admin/plugins');
     await page.getByRole('button', { name: 'Turn off' }).click();

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use app::models::{Activity, Page, PluginData, Post, Status};
+use app::models::{Activity, Page, PluginData, Post, Status, User};
 use app::support::blocks;
 use app::support::hooks::Hooks;
 use app::support::plugins::runtime::Limits;
@@ -79,9 +79,13 @@ fn install(root: &Path, slug: &str, fixture: &str, manifest: Option<&str>) {
 /// Loads a fixture plugin into the application's own plugins, as if it had been installed when it started, and turns
 /// it on...
 async fn turned_on(fixture: &str, slug: &str) -> laravel::Result<Arc<InstalledPlugin>> {
+    turned_on_within(fixture, slug, limits(5_000, 5)).await
+}
+
+async fn turned_on_within(fixture: &str, slug: &str, limits: Limits) -> laravel::Result<Arc<InstalledPlugin>> {
     let root = folder();
     install(&root, slug, fixture, None);
-    let plugin = InstalledPlugin::load(&root.join(slug), limits(5_000, 5)).expect("the fixture loads");
+    let plugin = InstalledPlugin::load(&root.join(slug), limits).expect("the fixture loads");
     let plugin = laravel::resolve::<Plugins>()
         .await?
         .add(plugin)
@@ -647,6 +651,303 @@ async fn two_plugins_cant_handle_the_same_shortcode(_app: Application) -> larave
         "Hello can't be turned on while Hello handles the shortcode [greet]."
     );
     assert!(!again.is_enabled());
+
+    Ok(())
+}
+
+async fn page_actions_logged() -> laravel::Result<u64> {
+    Activity::query()
+        .filter(Activity::action.eq("plugin.action"))
+        .count()
+        .await
+}
+
+#[laravel::test]
+async fn plugins_pages_are_in_the_menu_for_those_who_may_open_them(app: Application) -> laravel::Result<()> {
+    let hello = turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+    let editor = User::factory().editor().create().await?;
+    let admin = User::factory().admin().create().await?;
+
+    for (user, pages) in [
+        (&author, vec!["notes", "checks"]),
+        (&editor, vec!["notes", "look", "checks"]),
+        (&admin, vec!["notes", "look", "checks", "limits"]),
+    ] {
+        let dashboard = app.get("/admin").acting_as(user).await;
+        for page in ["notes", "look", "checks", "limits"] {
+            let link = format!(r#"/admin/p/hello/{page}""#);
+            let allowed = pages.contains(&page);
+            assert_eq!(dashboard.text().contains(&link), allowed, "{:?} {page}", user.role);
+
+            let response = app.get(format!("/admin/p/hello/{page}")).acting_as(user).await;
+            if allowed {
+                response.assert_ok().assert_view_is("admin.plugins.page");
+            } else {
+                response.assert_forbidden();
+            }
+        }
+    }
+
+    // Each in its place: after Menus, after Settings, then "Tools" and the plugin's own group...
+    app.get("/admin/p/hello/look")
+        .acting_as(&admin)
+        .await
+        .assert_see_in_order(&[
+            "Menus",
+            "Greeting look",
+            "Plugins",
+            "Settings",
+            "Greeting limits",
+            "Styleguide",
+            "Tools",
+            "Greeting checks",
+            "Hello",
+            "Notes",
+        ])
+        .assert_see(&format!("{} opened look as Admin", admin.name));
+
+    app.get("/admin/p/hello/missing")
+        .acting_as(&admin)
+        .await
+        .assert_not_found();
+    app.post("/admin/p/hello/notes/missing")
+        .acting_as(&admin)
+        .await
+        .assert_not_found();
+    app.post("/admin/p/hello/limits/missing")
+        .acting_as(&author)
+        .await
+        .assert_forbidden();
+
+    hello.disable().await?;
+    app.get("/admin/p/hello/notes")
+        .acting_as(&admin)
+        .await
+        .assert_not_found();
+    app.post("/admin/p/hello/notes/add")
+        .acting_as(&admin)
+        .form([("add[text]", "Too late")])
+        .await
+        .assert_not_found();
+    app.get("/admin")
+        .acting_as(&admin)
+        .await
+        .assert_dont_see_html("/admin/p/hello");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_plugins_page_shows_its_components_and_carries_out_its_actions(app: Application) -> laravel::Result<()> {
+    let hello = turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+    const NOTES: &str = "/admin/p/hello/notes";
+
+    app.get(NOTES)
+        .acting_as(&author)
+        .await
+        .assert_ok()
+        .assert_see(&format!("Notes for {}", author.name))
+        .assert_see("Everyone who writes here sees them.")
+        .assert_see("Of every kind")
+        .assert_see("No notes yet.")
+        .assert_see("New note")
+        .assert_see_html(r#"name="add[text]""#)
+        .assert_see_html(r#"<option value="idea" selected>Idea</option>"#)
+        .assert_see_html(r#"value="3""#)
+        .assert_see_html(r#"<input type="hidden" name="add[source]" value="form &amp; page">"#)
+        .assert_dont_see("Source")
+        .assert_see_html(r#"/admin/posts?status=draft""#);
+
+    // The form is checked against the manifest before the plugin sees it...
+    app.post("/admin/p/hello/notes/add")
+        .acting_as(&author)
+        .form([("add[text]", ""), ("add[kind]", "secret"), ("add[stars]", "9")])
+        .await
+        .assert_redirect()
+        .assert_invalid_messages(&[
+            ("add.text", "Text is required."),
+            ("add.kind", "Choose one of the options for Kind."),
+            ("add.stars", "Stars must be at most 5."),
+        ]);
+    // ...and the plugin may refuse a field itself...
+    app.post("/admin/p/hello/notes/add")
+        .acting_as(&author)
+        .form([("add[text]", "Forbidden"), ("add[kind]", "task")])
+        .await
+        .assert_invalid_messages(&[("add.text", "Hello doesn't allow that note.")]);
+    app.assert_database_count("plugin_data", 0).await;
+    assert_eq!(page_actions_logged().await?, 0);
+
+    let hostile = r#"<script>alert(1)</script><b onclick="x">"#;
+    for (text, kind, urgent) in [("One", "idea", "0"), (hostile, "task", "1"), ("Three", "task", "0")] {
+        app.post("/admin/p/hello/notes/add")
+            .acting_as(&author)
+            .header("referer", "http://localhost/admin/p/hello/notes?kind=task")
+            .form([("add[text]", text), ("add[kind]", kind), ("add[urgent]", urgent)])
+            .await
+            .assert_redirect_to("/admin/p/hello/notes?kind=task")
+            .assert_session_has("status", "Note added.");
+    }
+
+    // Two on a page, the links keep the query, and text stays text...
+    app.get("/admin/p/hello/notes?kind=task")
+        .acting_as(&author)
+        .await
+        .assert_see(hostile)
+        .assert_dont_see_html("<script>alert(1)")
+        .assert_dont_see_html("<b onclick")
+        .assert_see("Delete this note?")
+        .assert_see_html(r#"<input type="hidden" name="delete[id]" value="2">"#)
+        .assert_dont_see_html("page=2");
+    app.get("/admin/p/hello/notes?page=2")
+        .acting_as(&author)
+        .await
+        .assert_see("Three")
+        .assert_dont_see("alert(1)")
+        .assert_see_html(r#"aria-current="page""#);
+
+    app.post("/admin/p/hello/notes/delete")
+        .acting_as(&author)
+        .form([("delete[id]", "1")])
+        .await
+        .assert_redirect_to("/admin/p/hello/notes?kind=task%20%26%20idea")
+        .assert_session_has("status", "Note deleted.");
+
+    // The log names the action, never what was sent...
+    let entries = Activity::query()
+        .filter(Activity::action.eq("plugin.action"))
+        .order_by(Activity::id)
+        .get()
+        .await?;
+    assert_eq!(entries.len(), 4);
+    assert_eq!(entries[3].user_id, Some(author.id));
+    assert_eq!(
+        entries[3].details,
+        json!({ "plugin": "hello", "page": "notes", "action": "delete" })
+    );
+    let admin = User::factory().admin().create().await?;
+    app.get("/admin/activity?area=site")
+        .acting_as(&admin)
+        .await
+        .assert_see("Used a plugin's page")
+        .assert_see("Page: notes, action: delete");
+
+    assert!(hello.is_enabled() && hello.last_error().is_none());
+
+    Ok(())
+}
+
+/// Errors of buttons, hidden fields and the plugin itself have no control to sit under, so the page says them...
+#[laravel::test]
+async fn errors_without_a_control_are_shown_at_the_top(app: Application) -> laravel::Result<()> {
+    turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+
+    for (action, form, message) in [
+        ("delete", [("delete[id]", "7")], "That note is gone already."),
+        ("add", [("add[text]", "Lost")], "Hello lost the source."),
+        (
+            "add",
+            [("add[text]", "Broken")],
+            "Hello couldn't do that: something went wrong in the plugin.",
+        ),
+    ] {
+        let page = app
+            .post(format!("/admin/p/hello/notes/{action}"))
+            .acting_as(&author)
+            .header("referer", "http://localhost/admin/p/hello/notes")
+            .form(form)
+            .follow_redirects()
+            .await;
+        page.assert_ok()
+            .assert_view_is("admin.plugins.page")
+            .assert_see(message)
+            .assert_dont_see("the notebook burned");
+        if action == "add" {
+            page.assert_see_html(&format!(r#"value="{}""#, form[0].1));
+        }
+    }
+
+    // One that has a control is shown once, under it...
+    let page = app
+        .post("/admin/p/hello/notes/add")
+        .acting_as(&author)
+        .header("referer", "http://localhost/admin/p/hello/notes")
+        .form([("add[text]", "Forbidden")])
+        .follow_redirects()
+        .await
+        .text();
+    assert_eq!(page.matches("allow that note.").count(), 1, "{page}");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_page_the_plugin_cant_describe_is_an_error_inside_the_admin(app: Application) -> laravel::Result<()> {
+    let hostile = turned_on_within("hostile", "hostile", limits(300, 1_000)).await?;
+    let author = User::factory().create().await?;
+    let admin = User::factory().admin().create().await?;
+
+    for (page, reason) in [
+        ("loop", "timeout"),
+        ("html", "unknown variant `html`"),
+        ("outside", "isn't an address in the admin"),
+        ("script", "isn't an address in the admin"),
+        ("undeclared", "declares no action"),
+        ("fields", "has no field"),
+        ("uneven", "a row of 2 cells in a table of 1 columns"),
+        ("nothing", "answered with something else"),
+    ] {
+        app.get(format!("/admin/p/hostile/{page}"))
+            .acting_as(&admin)
+            .await
+            .assert_status(502)
+            .assert_view_is("admin.plugins.page")
+            .assert_see("Hostile couldn't show this page")
+            .assert_see(reason)
+            .assert_see("Dashboard")
+            .assert_dont_see_html("<script>alert");
+    }
+    // Why is for those who manage plugins...
+    app.get("/admin/p/hostile/uneven")
+        .acting_as(&author)
+        .await
+        .assert_status(502)
+        .assert_see("Hostile couldn't show this page")
+        .assert_dont_see("a row of 2 cells");
+
+    // An action can't send anyone out of the admin either...
+    for to in ["away", "panic"] {
+        app.post("/admin/p/hostile/fields/go")
+            .acting_as(&author)
+            .header("referer", "http://localhost/admin/p/hostile/fields")
+            .form([("go[to]", to)])
+            .await
+            .assert_redirect_to("/admin/p/hostile/fields")
+            .assert_invalid(&["go"]);
+    }
+    assert_eq!(page_actions_logged().await?, 0);
+    assert!(hostile.is_enabled());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_plugin_turned_off_by_its_failing_action_leads_back_to_the_dashboard(
+    app: Application,
+) -> laravel::Result<()> {
+    let hostile = turned_on_within("hostile", "hostile", limits(2_000, 1)).await?;
+    let author = User::factory().create().await?;
+
+    app.post("/admin/p/hostile/fields/go")
+        .acting_as(&author)
+        .form([("go[to]", "panic")])
+        .await
+        .assert_redirect_to("/admin")
+        .assert_session_has("error", "Hostile kept failing and was turned off.");
+    assert!(!hostile.is_enabled());
 
     Ok(())
 }

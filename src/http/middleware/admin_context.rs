@@ -1,13 +1,20 @@
+use laravel::container::Inject;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
 use crate::models::{
     ActivityPolicy, AppearancePolicy, CategoryPolicy, PagePolicy, PluginPolicy, SettingsPolicy, User, UserPolicy,
 };
+use crate::support::plugins::{Plugins, pages};
 
-/// Shares what every admin page's layout needs: the signed-in user, and the menu items their role may open...
+/// Shares what every admin page's layout needs: the signed-in user, and the menu items their role may open, plugins'
+/// pages included...
 #[middleware]
-pub async fn share_admin_context(request: Request, next: Next) -> laravel::Result<Response> {
+pub async fn share_admin_context(
+    installed: Inject<Plugins>,
+    request: Request,
+    next: Next,
+) -> laravel::Result<Response> {
     let user: Option<User> = request.user().await?;
 
     let (
@@ -31,6 +38,12 @@ pub async fn share_admin_context(request: Request, next: Next) -> laravel::Resul
         None => (false, false, false, false, false, false, false),
     };
 
+    let plugin_menu = user
+        .as_ref()
+        .map(|user| pages::menu(&installed, user.role.into()))
+        .unwrap_or_default();
+
+    laravel::view::share("plugin_menu", plugin_menu);
     laravel::view::share("current_user", user);
     laravel::view::share("can_manage_pages", can_manage_pages);
     laravel::view::share("can_manage_terms", can_manage_terms);

@@ -3,6 +3,7 @@
 //!
 //! - [`hooks`]: every hook of the plugin API, with its value and context (filters) or payload (actions).
 //! - The values: [`Entry`] (a post or a page), [`MediaFile`], [`Document`] (content as blocks) and the rest.
+//! - [`admin`]: the plugin's own pages in the admin, as components, and their actions.
 //! - [`host`]: the requests the host functions take and the answers they give.
 //!
 //! Everything here is plain data in JSON through `serde`. A change of a name or a shape is a new [`API_VERSION`].
@@ -14,6 +15,7 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub mod admin;
 mod document;
 
 pub use document::{
