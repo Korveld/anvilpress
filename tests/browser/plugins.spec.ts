@@ -168,3 +168,58 @@ test("a plugin's own page runs in a frame that reaches the admin only over the b
     await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
     await expect(page.getByText('Greeter is off.')).toBeVisible();
 });
+
+test("a plugin's panel is saved with the post, and its card and column are in the admin", async ({ page }) => {
+    await signIn(page);
+    await page.goto('/admin/plugins');
+    await page.getByRole('button', { name: 'Turn on Greeter' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Turn on' }).click();
+    await expect(page.getByText('Greeter is on.')).toBeVisible();
+
+    // A new post's panel starts from the defaults; a wrong value is refused beside its field...
+    await page.goto('/admin/posts/create');
+    await page.getByPlaceholder('Post title').fill(`Saluted ${Date.now()}`);
+    const salutation = page.getByLabel('Salutation');
+    const times = page.getByLabel('Times');
+    await expect(salutation).toHaveValue('Dear reader');
+    await salutation.fill('Hey');
+    await page.getByLabel('Shout it').check();
+    await times.fill('3');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(page.getByText('Draft saved.')).toBeVisible();
+
+    // ...the panel alone makes the post unsaved, and what was saved is there after a reload.
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeDisabled();
+    await salutation.fill('Good evening');
+    await times.fill('');
+    await save.click();
+    await expect(page.getByText('Post saved.')).toBeVisible();
+    await expect(save).toBeDisabled();
+    await page.reload();
+    await expect(salutation).toHaveValue('Good evening');
+    await expect(page.getByLabel('Shout it')).toBeChecked();
+    await expect(times).toHaveValue('');
+
+    // The server has the last word on a value the browser lets through...
+    await times.fill('9');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(page.getByText('Times must be at most 5.')).toBeVisible();
+    await expect(times).toHaveAttribute('aria-invalid', 'true');
+    await times.fill('2');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(page.getByText('Times must be at most 5.')).toHaveCount(0);
+    await expect(save).toBeDisabled();
+
+    await page.goto('/admin/posts');
+    await expect(page.getByRole('columnheader', { name: 'Greeted' })).toBeVisible();
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { name: 'Greetings today' })).toBeVisible();
+    await page.getByRole('link', { name: 'Open the greetings' }).click();
+    await expect(page).toHaveURL(/\/admin\/p\/greeter\/greetings$/);
+
+    await page.goto('/admin/plugins');
+    await page.getByRole('button', { name: 'Turn off' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+    await expect(page.getByText('Greeter is off.')).toBeVisible();
+});

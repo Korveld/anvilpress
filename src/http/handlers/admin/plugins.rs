@@ -32,6 +32,10 @@ struct PluginCard {
     shortcodes: Vec<String>,
     /// The titles of its pages in the admin...
     pages: Vec<String>,
+    /// The titles of its panels in the editor, its dashboard cards and its list columns...
+    panels: Vec<String>,
+    cards: Vec<String>,
+    columns: Vec<String>,
     has_settings: bool,
     last_error: Option<String>,
     failed_at: Option<Timestamp>,
@@ -84,6 +88,9 @@ pub async fn index(Authenticated(user): Authenticated<User>, installed: Inject<P
                     .map(|shortcode| shortcode.name.clone())
                     .collect(),
                 pages: manifest.pages.iter().map(|page| page.title.clone()).collect(),
+                panels: manifest.panels.iter().map(|panel| panel.title.clone()).collect(),
+                cards: manifest.cards.iter().map(|card| card.title.clone()).collect(),
+                columns: manifest.columns.iter().map(|column| column.title.clone()).collect(),
                 has_settings: !manifest.settings.is_empty(),
                 last_error: plugin
                     .last_error()

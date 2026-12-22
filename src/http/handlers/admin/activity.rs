@@ -365,6 +365,11 @@ fn details(details: &Value, settings: &SiteSettings) -> Vec<String> {
 
 /// A column as people call it: `featured_media_id` is "featured media"...
 fn field_name(field: &str) -> String {
+    // A plugin's field, `{plugin}.{key}`, is named as its author wrote it...
+    if field.contains('.') {
+        return field.to_owned();
+    }
+
     field.strip_suffix("_id").unwrap_or(field).replace('_', " ")
 }
 

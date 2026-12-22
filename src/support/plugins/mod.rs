@@ -21,11 +21,13 @@ pub mod content;
 pub mod fields;
 mod host;
 pub mod manifest;
+pub mod meta;
 pub mod pages;
 pub mod runtime;
 pub mod shortcodes;
+pub mod widgets;
 
-use anvilpress_plugin_api::admin::{ADMIN_ACTION, ADMIN_PAGE};
+use anvilpress_plugin_api::admin::{ADMIN_ACTION, ADMIN_PAGE, DASHBOARD_CARD, LIST_COLUMN};
 use anvilpress_plugin_api::{RENDER_BLOCK, RENDER_SHORTCODE};
 use manifest::{MAX_MANIFEST_BYTES, Manifest, ManifestError, Subscription};
 use runtime::{Identity, Limits, Runtime};
@@ -115,6 +117,7 @@ impl InstalledPlugin {
         let identity = Arc::new(Identity {
             slug: slug.clone(),
             permissions: manifest.permissions.clone(),
+            panels: manifest.panels.clone(),
             settings: RwLock::new(Map::new()),
         });
         let runtime = Runtime::compile(wasm, &identity, limits).map_err(PluginError::Module)?;
@@ -134,6 +137,12 @@ impl InstalledPlugin {
         }
         if manifest.pages.iter().any(|page| !page.actions.is_empty()) {
             needed.push(("admin pages' actions".to_owned(), ADMIN_ACTION.to_owned()));
+        }
+        if !manifest.cards.is_empty() {
+            needed.push(("dashboard cards".to_owned(), DASHBOARD_CARD.to_owned()));
+        }
+        if !manifest.columns.is_empty() {
+            needed.push(("list columns".to_owned(), LIST_COLUMN.to_owned()));
         }
         for (hook, export) in needed {
             if !runtime.exports(&export) {
@@ -273,13 +282,19 @@ impl InstalledPlugin {
 
     fn handler(self: &Arc<Self>, subscription: &Subscription) -> Handler {
         let plugin = Arc::clone(self);
+        let hook = Arc::<str>::from(subscription.name.as_str());
         let export = Arc::<str>::from(subscription.export());
         let action = hooks::catalog::ACTIONS.contains(&subscription.name.as_str());
 
-        Arc::new(move |input: Value| {
+        Arc::new(move |mut input: Value| {
             let plugin = Arc::clone(&plugin);
+            let hook = Arc::clone(&hook);
             let export = Arc::clone(&export);
             Box::pin(async move {
+                plugin
+                    .give_meta(&hook, &mut input)
+                    .await
+                    .map_err(|error| format!("its metadata couldn't be read: {error}"))?;
                 let answer = plugin.call(&export, &input).await.and_then(|output| {
                     if action {
                         return Ok(Reply::Value(json!({})));

@@ -17,8 +17,9 @@ use crate::models::{Category, Media, Post, PostPolicy, SiteSettings, Status, Tag
 use crate::support::blocks::Document;
 use crate::support::hooks::{
     self,
-    catalog::{self, PostDraft, PostSaving, Saving},
+    catalog::{self, Kind, Meta, PostDraft, PostSaving, Saving},
 };
+use crate::support::plugins::{meta, widgets};
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -39,6 +40,8 @@ pub struct StorePost {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     #[validate(max_length(1000))]
     excerpt: Option<String>,
     #[serde(default)]
@@ -61,6 +64,8 @@ pub struct UpdatePost {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     #[validate(max_length(1000))]
     excerpt: Option<String>,
     #[serde(default)]
@@ -123,11 +128,13 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let partial = request.header("hx-target") == Some("results");
 
+    let ids: Vec<u64> = posts.items().iter().map(|post| post.id).collect();
+    let columns = widgets::columns(&user, Kind::Post, &ids).await?;
     let trash_days = actions::posts::TRASH_DAYS;
 
     Ok(view(
         "admin.posts.index",
-        data! { posts, authors, filters, trash_count, trash_days },
+        data! { posts, authors, filters, trash_count, trash_days, columns },
     )
     .fragment_if(partial, "results"))
 }
@@ -143,7 +150,17 @@ pub async fn store(
     Valid(form): Valid<StorePost>,
 ) -> laravel::Result<Redirect> {
     let featured_media_id = featured_image(form.featured_media_id).await?;
-    let (draft, content) = drafted(&form.title, form.slug, form.excerpt, form.content, None, user.id).await?;
+    let meta = meta::check(&user, Kind::Post, None, form.meta).await?;
+    let (draft, content) = drafted(
+        &form.title,
+        form.slug,
+        form.excerpt,
+        form.content,
+        None,
+        user.id,
+        meta.saved,
+    )
+    .await?;
     let slug = slug_for(draft.slug.as_deref(), &draft.title, None).await?;
 
     let post = db::transaction(async |_| {
@@ -164,6 +181,7 @@ pub async fn store(
             form.new_tags.as_deref().unwrap_or_default(),
         )
         .await?;
+        actions::post_meta::store(Kind::Post, post.id, &meta.changes).await?;
 
         Ok(post)
     })
@@ -178,12 +196,17 @@ pub async fn edit(Authenticated(user): Authenticated<User>, post: Post) -> larav
     editor(&user, Some(post)).await
 }
 
-pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::Result<Redirect> {
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    mut post: Post,
+    Valid(form): Valid<UpdatePost>,
+) -> laravel::Result<Redirect> {
     if post.is_trashed() {
         return Ok(redirect!(edit, &post).with("error", "Restore the post before editing it."));
     }
 
     let featured_media_id = featured_image(form.featured_media_id).await?;
+    let meta = meta::check(&user, Kind::Post, Some(post.id), form.meta).await?;
     let (draft, content) = drafted(
         &form.title,
         form.slug,
@@ -191,10 +214,12 @@ pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::
         form.content,
         Some(post.id),
         post.author_id,
+        meta.saved,
     )
     .await?;
     let slug = slug_for(draft.slug.as_deref(), &draft.title, Some(post.id)).await?;
 
+    let before = post.updated_at;
     db::transaction(async |_| {
         update!(post {
             title: &draft.title,
@@ -211,7 +236,8 @@ pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::
             &form.tag_ids,
             form.new_tags.as_deref().unwrap_or_default(),
         )
-        .await
+        .await?;
+        actions::post_meta::save_for_post(&mut post, before, &meta.changes).await
     })
     .await?;
 
@@ -226,6 +252,7 @@ async fn drafted(
     content: Option<serde_json::Value>,
     id: Option<u64>,
     author_id: u64,
+    meta: Meta,
 ) -> laravel::Result<(PostDraft, Document)> {
     let draft = PostDraft {
         title: title.to_owned(),
@@ -237,6 +264,7 @@ async fn drafted(
         id,
         author_id,
         parent_id: None,
+        meta,
     };
 
     let draft = hooks::apply::<PostSaving>(draft, &saving).await?;
@@ -332,6 +360,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
         },
     };
 
+    let plugin_panels = meta::panels(user, Kind::Post, post.as_ref().map(|post| post.id)).await?;
     let post = match post {
         Some(post) => Some(editor_post(post).await?),
         None => None,
@@ -347,6 +376,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
             tags => tags,
             urls => urls,
             plugin_blocks => editor::plugin_blocks().await?,
+            plugin_panels => plugin_panels,
             trash_days => actions::posts::TRASH_DAYS,
         },
     ))

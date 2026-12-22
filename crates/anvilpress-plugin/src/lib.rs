@@ -26,8 +26,9 @@
 
 pub use anvilpress_plugin_api as api;
 pub use anvilpress_plugin_api::{
-    API_VERSION, Block, BlockRequest, Destination, Document, Entry, Excerpting, Kind, MediaFile, MetaTag, PageDraft,
-    PluginBlock, PostDraft, PublicPage, Rejection, Rendering, Saving, ShortcodeRequest, Status, admin, hooks,
+    API_VERSION, Block, BlockRequest, Destination, Document, Entry, Excerpting, Kind, MediaFile, Meta, MetaTag,
+    PageDraft, PluginBlock, PostDraft, PublicPage, Rejection, Rendering, Saving, ShortcodeRequest, Status, admin,
+    hooks,
 };
 
 pub mod content;
@@ -127,9 +128,35 @@ macro_rules! admin_action {
     };
 }
 
+/// Exports the plugin's dashboard cards: `dashboard_card!(|request| …)`. The handler gets an [`admin::CardRequest`]
+/// (`request.card` says which of the manifest's cards) and returns an [`admin::Card`].
+#[macro_export]
+macro_rules! dashboard_card {
+    ($handler:expr $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn dashboard_card() -> i32 {
+            $crate::__private::answer::<$crate::admin::CardRequest, $crate::admin::Card>($handler)
+        }
+    };
+}
+
+/// Exports the plugin's columns in the lists of posts and pages: `list_column!(|request| …)`. The handler gets an
+/// [`admin::ColumnRequest`] with every row of the list and returns an [`admin::Column`], which
+/// [`fill`](admin::ColumnRequest::fill) makes row by row.
+#[macro_export]
+macro_rules! list_column {
+    ($handler:expr $(,)?) => {
+        #[unsafe(no_mangle)]
+        pub extern "C" fn list_column() -> i32 {
+            $crate::__private::answer::<$crate::admin::ColumnRequest, $crate::admin::Column>($handler)
+        }
+    };
+}
+
 pub mod prelude {
     pub use crate::{
         Document, Entry, Error, Kind, MediaFile, MetaTag, Result, Status, action, admin, admin_action, admin_page,
-        content, filter, http, log, reject, render_block, render_shortcode, settings, storage,
+        content, dashboard_card, filter, http, list_column, log, reject, render_block, render_shortcode, settings,
+        storage,
     };
 }

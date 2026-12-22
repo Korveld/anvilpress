@@ -86,6 +86,9 @@ pub enum Status {
     Published,
 }
 
+/// The values of a plugin's panels in the editor for one post or page, by field, defaults filled in...
+pub type Meta = serde_json::Map<String, serde_json::Value>;
+
 /// A post or a page...
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {
@@ -105,6 +108,9 @@ pub struct Entry {
     /// The public address, while the site shows the entry...
     pub url: Option<String>,
     pub content: Document,
+    /// What the plugin's own panels hold for it (`[[panel]]` in the manifest); other plugins' values aren't here...
+    #[serde(default)]
+    pub meta: Meta,
 }
 
 /// A file in the media library...
@@ -145,6 +151,9 @@ pub struct Saving {
     pub id: Option<u64>,
     pub author_id: u64,
     pub parent_id: Option<u64>,
+    /// What the plugin's own panels will hold once it's saved; to read, not to change...
+    #[serde(default)]
+    pub meta: Meta,
 }
 
 /// Where rendered content is going...
@@ -162,11 +171,17 @@ pub struct Rendering {
     pub destination: Destination,
     pub kind: Option<Kind>,
     pub id: Option<u64>,
+    /// What the plugin's own panels hold for it (`[[panel]]` in the manifest); other plugins' values aren't here...
+    #[serde(default)]
+    pub meta: Meta,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Excerpting {
     pub id: u64,
+    /// What the plugin's own panels hold for it (`[[panel]]` in the manifest); other plugins' values aren't here...
+    #[serde(default)]
+    pub meta: Meta,
 }
 
 /// A `<meta>` tag for a public page's `<head>`...
@@ -183,6 +198,9 @@ pub struct MetaTag {
 pub struct PublicPage {
     pub template: String,
     pub id: Option<u64>,
+    /// What the plugin's own panels hold for it (`[[panel]]` in the manifest); other plugins' values aren't here...
+    #[serde(default)]
+    pub meta: Meta,
 }
 
 /// The function a plugin exports to render its blocks...

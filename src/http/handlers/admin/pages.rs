@@ -1,4 +1,5 @@
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::inertia::{self, Page as InertiaPage, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -17,8 +18,9 @@ use crate::models::{Page, PagePolicy, SiteSettings, Status, User};
 use crate::support::blocks::Document;
 use crate::support::hooks::{
     self,
-    catalog::{self, PageDraft, PageSaving, Saving},
+    catalog::{self, Kind, Meta, PageDraft, PageSaving, Saving},
 };
+use crate::support::plugins::{meta, widgets};
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -38,6 +40,8 @@ pub struct StorePage {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     parent_id: Option<u64>,
 }
 
@@ -49,6 +53,8 @@ pub struct UpdatePage {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     parent_id: Option<u64>,
 }
 
@@ -95,9 +101,15 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let partial = request.header("hx-target") == Some("results");
 
+    let ids: Vec<u64> = rows.iter().map(|row| row.page.id).collect();
+    let columns = widgets::columns(&user, Kind::Page, &ids).await?;
     let trash_days = actions::posts::TRASH_DAYS;
 
-    Ok(view("admin.pages.index", data! { rows, filters, trash_count, trash_days }).fragment_if(partial, "results"))
+    Ok(view(
+        "admin.pages.index",
+        data! { rows, filters, trash_count, trash_days, columns },
+    )
+    .fragment_if(partial, "results"))
 }
 
 pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result<InertiaPage> {
@@ -111,15 +123,31 @@ pub async fn store(
     Valid(form): Valid<StorePage>,
 ) -> laravel::Result<Redirect> {
     let parent_id = parent_for(form.parent_id, None).await?;
-    let (draft, content) = drafted(&form.title, form.slug, form.content, None, user.id, parent_id).await?;
+    let meta = meta::check(&user, Kind::Page, None, form.meta).await?;
+    let (draft, content) = drafted(
+        &form.title,
+        form.slug,
+        form.content,
+        None,
+        user.id,
+        parent_id,
+        meta.saved,
+    )
+    .await?;
     let slug = slug_for(draft.slug.as_deref(), &draft.title, parent_id, None).await?;
 
-    let page = create!(Page {
-        author: &user,
-        parent_id: parent_id,
-        title: &draft.title,
-        slug: &slug,
-        content: &content,
+    let page = db::transaction(async |_| {
+        let page = create!(Page {
+            author: &user,
+            parent_id: parent_id,
+            title: &draft.title,
+            slug: &slug,
+            content: &content,
+        })
+        .await?;
+        actions::post_meta::store(Kind::Page, page.id, &meta.changes).await?;
+
+        Ok(page)
     })
     .await?;
 
@@ -132,12 +160,17 @@ pub async fn edit(Authenticated(user): Authenticated<User>, page: Page) -> larav
     editor(&user, Some(page)).await
 }
 
-pub async fn update(mut page: Page, Valid(form): Valid<UpdatePage>) -> laravel::Result<Redirect> {
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    mut page: Page,
+    Valid(form): Valid<UpdatePage>,
+) -> laravel::Result<Redirect> {
     if page.is_trashed() {
         return Ok(redirect!(edit, &page).with("error", "Restore the page before editing it."));
     }
 
     let parent_id = parent_for(form.parent_id, Some(page.id)).await?;
+    let meta = meta::check(&user, Kind::Page, Some(page.id), form.meta).await?;
     let (draft, content) = drafted(
         &form.title,
         form.slug,
@@ -145,15 +178,21 @@ pub async fn update(mut page: Page, Valid(form): Valid<UpdatePage>) -> laravel::
         Some(page.id),
         page.author_id,
         parent_id,
+        meta.saved,
     )
     .await?;
     let slug = slug_for(draft.slug.as_deref(), &draft.title, parent_id, Some(page.id)).await?;
 
-    update!(page {
-        parent_id: parent_id,
-        title: &draft.title,
-        slug: &slug,
-        content: &content,
+    let before = page.updated_at;
+    db::transaction(async |_| {
+        update!(page {
+            parent_id: parent_id,
+            title: &draft.title,
+            slug: &slug,
+            content: &content,
+        })
+        .await?;
+        actions::post_meta::save_for_page(&mut page, before, &meta.changes).await
     })
     .await?;
 
@@ -168,6 +207,7 @@ async fn drafted(
     id: Option<u64>,
     author_id: u64,
     parent_id: Option<u64>,
+    meta: Meta,
 ) -> laravel::Result<(PageDraft, Document)> {
     let draft = PageDraft {
         title: title.to_owned(),
@@ -178,6 +218,7 @@ async fn drafted(
         id,
         author_id,
         parent_id,
+        meta,
     };
 
     let draft = hooks::apply::<PageSaving>(draft, &saving).await?;
@@ -272,6 +313,7 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
         },
     };
 
+    let plugin_panels = meta::panels(user, Kind::Page, page.as_ref().map(|page| page.id)).await?;
     let settings = SiteSettings::load().await?;
     let page = match page {
         Some(page) => Some(EditorPage {
@@ -300,6 +342,7 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
             parents => parents,
             urls => urls,
             plugin_blocks => editor::plugin_blocks().await?,
+            plugin_panels => plugin_panels,
             trash_days => actions::posts::TRASH_DAYS,
         },
     ))

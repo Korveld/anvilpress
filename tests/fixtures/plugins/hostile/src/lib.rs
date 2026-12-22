@@ -103,3 +103,39 @@ pub fn admin_action(input: String) -> FnResult<String> {
 
     Ok(json!({ "done": { "to": { "admin": "//evil.example/admin/" } } }).to_string())
 }
+
+/// Cards that hang, or hold what a card may not...
+#[plugin_fn]
+pub fn dashboard_card(input: String) -> FnResult<String> {
+    let request: serde_json::Value = serde_json::from_str(&input)?;
+    let component = match request["card"].as_str().unwrap_or_default() {
+        "loop" => loop {
+            std::hint::black_box(&request);
+        },
+        "form" => json!({ "type": "form", "action": "go" }),
+        "action" => json!({ "type": "buttons", "items": [{ "label": "Go", "action": "go" }] }),
+        "outside" => json!({ "type": "table", "columns": ["One"], "rows": [[
+            { "text": "Go", "link": { "admin": "//evil.example/admin/" } },
+        ]] }),
+        "pages" => json!({ "type": "table", "columns": ["One"], "rows": [],
+            "pagination": { "page": 1, "per_page": 20, "total": 45 } }),
+        _ => return Ok("not json".to_owned()),
+    };
+
+    Ok(json!({ "components": [component] }).to_string())
+}
+
+#[plugin_fn]
+pub fn list_column(input: String) -> FnResult<String> {
+    let request: serde_json::Value = serde_json::from_str(&input)?;
+    let id = request["rows"][0]["id"].to_string();
+    let cell = match request["column"].as_str().unwrap_or_default() {
+        "loop" => loop {
+            std::hint::black_box(&request);
+        },
+        "buttons" => json!({ "buttons": [{ "label": "Go", "link": { "admin": "/admin/users" } }] }),
+        _ => json!({ "text": "Go", "link": { "admin": "javascript:alert(1)" } }),
+    };
+
+    Ok(json!({ "cells": { id: cell } }).to_string())
+}

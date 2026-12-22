@@ -77,3 +77,45 @@ role = "author"
 slug = "nothing"
 title = "The nothing page"
 role = "author"
+
+[[card]]
+name = "loop"
+title = "The loop card"
+role = "author"
+
+[[card]]
+name = "form"
+title = "The form card"
+role = "author"
+
+[[card]]
+name = "action"
+title = "The action card"
+role = "author"
+
+[[card]]
+name = "outside"
+title = "The outside card"
+role = "author"
+
+[[card]]
+name = "pages"
+title = "The pages card"
+role = "author"
+
+[[card]]
+name = "nothing"
+title = "The nothing card"
+role = "author"
+
+[[column]]
+name = "loop"
+title = "The loop column"
+
+[[column]]
+name = "buttons"
+title = "The buttons column"
+
+[[column]]
+name = "outside"
+title = "The outside column"

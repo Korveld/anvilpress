@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::Semaphore;
 
 use super::host;
-use super::manifest::Permissions;
+use super::manifest::{Panel, Permissions};
 
 /// Instances of one plugin that may run at the same time; calls beyond wait for one to finish...
 const MAX_INSTANCES: usize = 4;
@@ -44,6 +44,8 @@ impl Limits {
 pub struct Identity {
     pub slug: String,
     pub permissions: Permissions,
+    /// Its panels in the editor, whose fields are the metadata it may read...
+    pub panels: Vec<Panel>,
     /// The plugin's settings, as an admin saved them; replaced while it runs...
     pub settings: RwLock<Map<String, Value>>,
 }

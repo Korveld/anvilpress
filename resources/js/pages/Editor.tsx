@@ -14,8 +14,11 @@ import { VERSION } from '@/blocks/types';
 import { Logo } from '@/components/Logo';
 import { MediaPicker } from '@/components/MediaPicker';
 import type { FileEntry } from '@/components/MediaPicker';
+import { PluginFieldInput } from '@/components/PluginFieldInput';
 import { Badge, Button, FieldError, NativeForm, StatusBadge, controlClasses } from '@/components/ui';
 import type { Status } from '@/components/ui';
+import { panelValues, setPanelValue } from '@/plugins/panels';
+import type { PanelValues, PluginPanel } from '@/plugins/panels';
 
 interface Term {
     id: number;
@@ -74,6 +77,7 @@ interface Props {
     parents?: ParentOption[];
     urls: Urls;
     plugin_blocks: PluginBlocks;
+    plugin_panels: PluginPanel[];
     trash_days: number;
     status?: string | null;
     error?: string | null;
@@ -106,6 +110,7 @@ function EntryEditor({
     parents = [],
     urls,
     plugin_blocks,
+    plugin_panels,
     trash_days,
     status,
     error,
@@ -122,6 +127,7 @@ function EntryEditor({
         new_tags: '',
         featured_media_id: post?.featured_media?.id ?? null,
         parent_id: post?.parent_id ?? null,
+        meta: panelValues(plugin_panels),
     });
     const [mode, setMode] = useState<Mode>('write');
     const [picker, setPicker] = useState<'featured' | 'block' | 'file' | null>(null);
@@ -134,12 +140,12 @@ function EntryEditor({
     // Cmd+S right after a keystroke can come first.
     const latestContent = useRef(form.data.content);
 
-    form.transform(({ title, slug, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id }) => {
+    form.transform(({ title, slug, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id, meta }) => {
         const content = latestContent.current;
 
         return kind === 'post'
-            ? { title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id }
-            : { title, slug, content, parent_id };
+            ? { title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id, meta }
+            : { title, slug, content, parent_id, meta };
     });
 
     /** A block asking for a file (an image, or any file to link to): the picker answers, closing it answers nothing. */
@@ -225,6 +231,7 @@ function EntryEditor({
                                     categories={categories}
                                     tags={tags}
                                     parents={parents}
+                                    panels={plugin_panels}
                                     urls={urls}
                                     trashed={trashed}
                                     featured={featured}
@@ -264,6 +271,7 @@ interface FormData {
     new_tags: string;
     featured_media_id: number | null;
     parent_id: number | null;
+    meta: PanelValues;
 }
 
 type Form = ReturnType<typeof useForm<FormData>>;
@@ -510,6 +518,7 @@ function DocumentPanel({
     categories,
     tags,
     parents,
+    panels,
     urls,
     trashed,
     featured,
@@ -522,6 +531,7 @@ function DocumentPanel({
     categories: Term[];
     tags: Term[];
     parents: ParentOption[];
+    panels: PluginPanel[];
     urls: Urls;
     trashed: boolean;
     featured: FileEntry | null;
@@ -634,6 +644,10 @@ function DocumentPanel({
                 </Section>
             )}
 
+            {panels.map((panel) => (
+                <PanelSection key={`${panel.plugin}/${panel.name}`} panel={panel} form={form} />
+            ))}
+
             {post && urls.trash && !trashed && (
                 <Section>
                     <NativeForm action={urls.trash} method="DELETE">
@@ -648,6 +662,31 @@ function DocumentPanel({
                 </Section>
             )}
         </div>
+    );
+}
+
+/** A plugin's panel: its fields, saved with the post. The server checks them, and an error names its field. */
+function PanelSection({ panel, form }: { panel: PluginPanel; form: Form }) {
+    const errors = form.errors as Record<string, string | undefined>;
+
+    return (
+        <Section title={panel.title}>
+            <p className="-mt-2 mb-3 text-xs text-fg-muted">{panel.plugin_name}</p>
+            {panel.description && <p className="mb-3 text-sm text-fg-secondary">{panel.description}</p>}
+            <div className="space-y-4">
+                {panel.fields.map((field) => (
+                    <PluginFieldInput
+                        key={field.key}
+                        field={field}
+                        value={form.data.meta[panel.plugin]?.[field.key]}
+                        error={errors[`meta.${panel.plugin}.${field.key}`]}
+                        onChange={(value) =>
+                            form.setData('meta', setPanelValue(form.data.meta, panel.plugin, field.key, value))
+                        }
+                    />
+                ))}
+            </div>
+        </Section>
     );
 }
 

@@ -5,7 +5,7 @@ use laravel::view::{Html, View};
 
 use crate::http::handlers::home;
 use crate::models::{Post, SiteSettings};
-use crate::support::hooks::catalog::{self, Destination, Kind, PostAfterContent, PostBeforeContent, Rendering};
+use crate::support::hooks::catalog::{self, Destination, Kind, Meta, PostAfterContent, PostBeforeContent, Rendering};
 use crate::support::hooks::{self, SLOTS};
 use crate::support::listings::{self, Featured};
 use crate::support::seo;
@@ -51,6 +51,7 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
         destination: Destination::Site,
         kind: Some(Kind::Post),
         id: Some(post.id),
+        meta: Meta::new(),
     };
     let body = Html::raw(hooks::render_content(&post.content, &rendering).await?);
     let slots =

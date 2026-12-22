@@ -1,6 +1,7 @@
 //! The hooks of the plugin API. Their names, values, contexts and payloads live in `anvilpress-plugin-api`, the crate
 //! the plugin SDK shares, so AnvilPress and its plugins can't disagree on a shape; this module adds what only the
-//! core knows: how a handler's value is checked ([`FilterRules`]) and how entries are made from models.
+//! core knows: how a handler's value is checked ([`FilterRules`]) and how entries are made from models. The `meta` in
+//! contexts and payloads starts empty: each plugin's handler gets its own (`plugins::meta`).
 
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -11,7 +12,7 @@ pub use anvilpress_plugin_api::hooks::{
     PostExcerpt, PostPublished, PostRestored, PostSaved, PostSaving, PostTrashed,
 };
 pub use anvilpress_plugin_api::{
-    Destination, Entry, Excerpting, Kind, MediaFile, MetaTag, PageDraft, PostDraft, PublicPage, Rendering, Saving,
+    Destination, Entry, Excerpting, Kind, MediaFile, Meta, MetaTag, PageDraft, PostDraft, PublicPage, Rendering, Saving,
 };
 
 use super::FilterRules;
@@ -64,6 +65,7 @@ pub fn entry_of_post(post: &Post) -> laravel::Result<Entry> {
             None
         },
         content: document(&post.content)?,
+        meta: Meta::new(),
     })
 }
 
@@ -85,6 +87,7 @@ pub async fn entry_of_page(page: &Page) -> laravel::Result<Entry> {
             None
         },
         content: document(&page.content)?,
+        meta: Meta::new(),
     })
 }
 

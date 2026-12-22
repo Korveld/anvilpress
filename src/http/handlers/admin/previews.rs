@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::http::handlers::admin::editor;
 use crate::support::hooks::{
     self,
-    catalog::{Destination, Rendering},
+    catalog::{Destination, Meta, Rendering},
 };
 
 #[laravel::input]
@@ -26,6 +26,7 @@ pub async fn store(Valid(form): Valid<PreviewRequest>) -> laravel::Result<Json<P
         destination: Destination::Preview,
         kind: None,
         id: None,
+        meta: Meta::new(),
     };
 
     Ok(Json(Preview {

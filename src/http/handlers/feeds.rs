@@ -7,7 +7,7 @@ use crate::http::handlers::blog;
 use crate::models::{Post, SiteSettings};
 use crate::support::hooks::{
     self,
-    catalog::{Destination, Kind, Rendering},
+    catalog::{Destination, Kind, Meta, Rendering},
 };
 
 /// A post in the feed; `content` is its whole text as HTML when the Reading settings ask for it...
@@ -68,6 +68,7 @@ fn feed_rendering(id: u64) -> Rendering {
         destination: Destination::Feed,
         kind: Some(Kind::Post),
         id: Some(id),
+        meta: Meta::new(),
     }
 }
 

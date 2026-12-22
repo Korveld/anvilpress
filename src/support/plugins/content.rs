@@ -66,7 +66,7 @@ pub async fn render_parts(document: &Document, rendering: &Rendering) -> laravel
                     name: block.name.clone(),
                     attrs: fields::effective(&declared.fields, &block.attrs),
                     document: document_for(&mut api_document, document)?,
-                    context: rendering.clone(),
+                    context: plugin.rendering(rendering).await?,
                 };
                 if let Some(html) = plugin.render(RENDER_BLOCK, &request).await {
                     used(&plugin.slug);
@@ -85,7 +85,7 @@ pub async fn render_parts(document: &Document, rendering: &Rendering) -> laravel
                     document_for(&mut api_document, document)?,
                     rendering,
                 )
-                .await;
+                .await?;
                 parts.insert(index, html);
             }
             _ => {}
@@ -115,7 +115,7 @@ async fn render_classic(
     owner: &impl Fn(&str) -> Option<Arc<InstalledPlugin>>,
     document: anvilpress_plugin_api::Document,
     rendering: &Rendering,
-) -> String {
+) -> laravel::Result<String> {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
@@ -151,7 +151,7 @@ async fn render_classic(
                     attrs: shortcode.attrs.clone(),
                     content: shortcode.content.clone(),
                     document: document.clone(),
-                    context: rendering.clone(),
+                    context: plugin.rendering(rendering).await?,
                 };
                 let output = plugin.render(RENDER_SHORTCODE, &request).await;
                 if output.is_some() {
@@ -171,7 +171,7 @@ async fn render_classic(
         };
     }
 
-    html
+    Ok(html)
 }
 
 fn escape(text: &str) -> String {

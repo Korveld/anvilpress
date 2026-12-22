@@ -72,6 +72,19 @@ pub struct PluginData {
     pub updated_at: Timestamp,
 }
 
+/// What one field of a plugin's panel holds for a post or for a page (`support::plugins::meta`)...
+#[model(table = "post_meta")]
+pub struct PostMeta {
+    pub id: u64,
+    pub post_id: Option<u64>,
+    pub page_id: Option<u64>,
+    pub plugin: String,
+    pub key: String,
+    pub value: serde_json::Value,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
 /// Plugins run code inside the site and reach what their permissions allow, so only admins manage them, as
 /// WordPress's `activate_plugins`...
 pub struct PluginPolicy;

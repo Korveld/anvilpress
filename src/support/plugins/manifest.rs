@@ -2,6 +2,7 @@
 //! hooks it handles. The manifest is a public interface (`docs/plugins.md`), so unknown fields are refused rather than
 //! ignored: a typo in a permission must not pass silently.
 
+use anvilpress_plugin_api::Kind;
 use anvilpress_plugin_api::admin::Role;
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +43,15 @@ pub struct Manifest {
     /// Its own pages in the admin, described by the plugin's `admin_page`...
     #[serde(default, rename = "page")]
     pub pages: Vec<AdminPage>,
+    /// Fields beside a post or a page in the editor, kept as its metadata...
+    #[serde(default, rename = "panel")]
+    pub panels: Vec<Panel>,
+    /// Cards on the dashboard, filled by the plugin's `dashboard_card`...
+    #[serde(default, rename = "card")]
+    pub cards: Vec<DashboardCard>,
+    /// Columns in the lists of posts and pages, filled by the plugin's `list_column`...
+    #[serde(default, rename = "column")]
+    pub columns: Vec<ListColumn>,
     /// Files from the plugin's `assets/` that pages showing its output link...
     #[serde(default)]
     pub assets: Assets,
@@ -101,6 +111,56 @@ pub struct AdminPage {
 
 fn admins() -> Role {
     Role::Admin
+}
+
+fn authors() -> Role {
+    Role::Author
+}
+
+fn posts_and_pages() -> Vec<Kind> {
+    vec![Kind::Post, Kind::Page]
+}
+
+/// A panel in the editor's sidebar. Its fields' values are the plugin's metadata of the post or page, so a key is one
+/// field in all of the plugin's panels...
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Panel {
+    /// Lowercase letters, digits and `_`...
+    pub name: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    /// `["post"]`, `["page"]` or both...
+    #[serde(default = "posts_and_pages")]
+    pub on: Vec<Kind>,
+    /// The least a person must be to see the panel and change its fields; whoever may edit the post otherwise...
+    #[serde(default = "authors")]
+    pub role: Role,
+    #[serde(default, rename = "field")]
+    pub fields: Vec<Field>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DashboardCard {
+    /// Lowercase letters, digits and `_`...
+    pub name: String,
+    pub title: String,
+    #[serde(default = "admins")]
+    pub role: Role,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListColumn {
+    /// Lowercase letters, digits and `_`...
+    pub name: String,
+    pub title: String,
+    #[serde(default = "posts_and_pages")]
+    pub on: Vec<Kind>,
+    #[serde(default = "authors")]
+    pub role: Role,
 }
 
 /// Where the admin's menu shows a page...
@@ -302,6 +362,12 @@ pub enum ManifestError {
     InvalidShortcodes(String),
     #[error("its admin pages: {0}")]
     InvalidPages(String),
+    #[error("its panels: {0}")]
+    InvalidPanels(String),
+    #[error("its dashboard cards: {0}")]
+    InvalidCards(String),
+    #[error("its list columns: {0}")]
+    InvalidColumns(String),
     #[error("its assets: {0:?} isn't a file in assets/ (use a path such as styles/site.css)")]
     InvalidAsset(String),
 }
@@ -347,6 +413,10 @@ impl Manifest {
         self.check_blocks().map_err(ManifestError::InvalidBlocks)?;
         self.check_shortcodes().map_err(ManifestError::InvalidShortcodes)?;
         self.check_pages().map_err(ManifestError::InvalidPages)?;
+        self.check_panels().map_err(ManifestError::InvalidPanels)?;
+        check_named(self.cards.iter().map(|card| (&card.name, &card.title)), "card", 10)
+            .map_err(ManifestError::InvalidCards)?;
+        self.check_columns().map_err(ManifestError::InvalidColumns)?;
 
         for asset in self.assets.styles.iter().chain(&self.assets.scripts) {
             if !is_file_path(asset, &[".css", ".js"]) {
@@ -427,6 +497,47 @@ impl Manifest {
         Ok(())
     }
 
+    fn check_panels(&self) -> Result<(), String> {
+        check_named(self.panels.iter().map(|panel| (&panel.name, &panel.title)), "panel", 10)?;
+        for (index, panel) in self.panels.iter().enumerate() {
+            if panel.on.is_empty() {
+                return Err(format!("the panel {} is on nothing", panel.name));
+            }
+            if panel.fields.is_empty() {
+                return Err(format!("the panel {} has no fields", panel.name));
+            }
+            fields::check_all(&panel.fields).map_err(|error| format!("the panel {}: {error}", panel.name))?;
+            for field in &panel.fields {
+                if field.secret {
+                    return Err(format!(
+                        "the panel {} has a secret field, which only settings may have",
+                        panel.name
+                    ));
+                }
+                if self.panels[..index]
+                    .iter()
+                    .any(|other| other.fields.iter().any(|taken| taken.key == field.key))
+                {
+                    return Err(format!("the field {} is in two panels", field.key));
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    fn check_columns(&self) -> Result<(), String> {
+        check_named(
+            self.columns.iter().map(|column| (&column.name, &column.title)),
+            "column",
+            5,
+        )?;
+        match self.columns.iter().find(|column| column.on.is_empty()) {
+            Some(column) => Err(format!("the column {} is on nothing", column.name)),
+            None => Ok(()),
+        }
+    }
+
     fn check_shortcodes(&self) -> Result<(), String> {
         if self.shortcodes.len() > 50 {
             return Err("at most 50 shortcodes".to_owned());
@@ -476,6 +587,34 @@ impl AdminPage {
 
         Ok(())
     }
+}
+
+/// Checks the names and titles of the plugin's panels, cards or columns...
+fn check_named<'a>(
+    declared: impl Iterator<Item = (&'a String, &'a String)>,
+    what: &str,
+    limit: usize,
+) -> Result<(), String> {
+    let mut seen = Vec::new();
+    for (name, title) in declared {
+        if !is_identifier(name, '_') {
+            return Err(format!(
+                "{name:?} isn't a {what}'s name: use lowercase letters, digits and _"
+            ));
+        }
+        if seen.contains(&name) {
+            return Err(format!("the {what} {name} is declared twice"));
+        }
+        if title.trim().is_empty() {
+            return Err(format!("the {what} {name} has no title"));
+        }
+        seen.push(name);
+    }
+    if seen.len() > limit {
+        return Err(format!("at most {limit} {what}s"));
+    }
+
+    Ok(())
 }
 
 /// Lowercase letters and digits with `separator`, starting with a letter, up to 64 characters...
@@ -687,5 +826,34 @@ mod tests {
         assert!(permissions.allows_host("a.b.example.org"));
         assert!(!permissions.allows_host("example.org"));
         assert!(!permissions.allows_host("badexample.org"));
+    }
+
+    #[test]
+    fn panels_cards_and_columns_are_read_and_checked() {
+        let panel = "[[panel]]\nname = \"seo\"\ntitle = \"SEO\"\n";
+        let field = "[[panel.field]]\nkey = \"title\"\nlabel = \"Title\"\ntype = \"string\"\n";
+        let parse = |rest: &str| Manifest::parse(&format!("{MINIMAL}{rest}"));
+
+        let manifest = parse(&format!(
+            "{panel}{field}[[card]]\nname = \"score\"\ntitle = \"Score\"\n[[column]]\nname = \"score\"\ntitle = \"Score\"\non = [\"page\"]\n"
+        ))
+        .unwrap();
+        assert_eq!(manifest.panels[0].on, [Kind::Post, Kind::Page]);
+        assert_eq!(manifest.panels[0].role, Role::Author);
+        assert_eq!(manifest.cards[0].role, Role::Admin);
+        assert_eq!(manifest.columns[0].on, [Kind::Page]);
+        assert_eq!(manifest.columns[0].role, Role::Author);
+
+        let error = |rest: &str| parse(rest).unwrap_err().to_string();
+        assert!(error(panel).contains("has no fields"));
+        assert!(error(&format!("{panel}on = []\n{field}")).contains("is on nothing"));
+        assert!(error(&format!("{panel}on = [\"media\"]\n{field}")).contains("can't be read"));
+        assert!(error(&format!("{panel}{field}secret = true\n")).contains("secret"));
+        assert!(error(&format!("{panel}{field}{panel}{field}")).contains("declared twice"));
+        let second = panel.replace("\"seo\"", "\"more\"");
+        assert!(error(&format!("{panel}{field}{second}{field}")).contains("the field title is in two panels"));
+        assert!(error("[[card]]\nname = \"The Score\"\ntitle = \"Score\"\n").contains("isn't a card's name"));
+        assert!(error("[[card]]\nname = \"score\"\ntitle = \" \"\n").contains("has no title"));
+        assert!(error("[[column]]\nname = \"score\"\ntitle = \"Score\"\non = []\n").contains("is on nothing"));
     }
 }

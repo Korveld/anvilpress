@@ -3,26 +3,11 @@
 {# A plugin's page: its components, checked by `support::plugins::pages`, drawn with the admin's own
    macros; or its own HTML in a frame that can reach nothing of the admin but `resources/js/plugins/frame.ts`. #}
 {% from "admin.components.icons" import icon %}
+{% import "admin.plugins.parts" as parts %}
 
 {% block title %}{{ title }}{% endblock %}
 
 {% block breadcrumbs %}{{ name }} <span aria-hidden="true" class="text-fg-muted">/</span> <span class="text-fg" aria-current="page">{{ title }}</span>{% endblock %}
-
-{% macro action_button(button) -%}
-    {%- if button.href -%}
-        {{ ui.button(button.label, button.variant, href=button.href) }}
-    {%- elif button.confirm -%}
-        {% call ui.confirm(button.confirm.title, button.confirm.message, action=button.url, trigger=button.label, confirm_label=button.label, method="POST", variant=button.variant) %}
-            {%- for input in button.hidden %}<input type="hidden" name="{{ input[0] }}" value="{{ input[1] }}">{% endfor %}
-        {% endcall %}
-    {%- else -%}
-        <form method="POST" action="{{ button.url }}">
-            {{ csrf_field() }}
-            {%- for input in button.hidden %}<input type="hidden" name="{{ input[0] }}" value="{{ input[1] }}">{% endfor %}
-            {{ ui.button(button.label, button.variant, attrs={"type": "submit"}) }}
-        </form>
-    {%- endif -%}
-{%- endmacro %}
 
 {% block content %}
     {%- if failed %}
@@ -76,29 +61,7 @@
                     {%- endfor %}
                 </div>
             {%- elif part.type == "table" %}
-                {%- if part.rows %}
-                    {% call ui.table(part.columns) %}
-                        {%- for row in part.rows %}
-                            <tr class="hover:bg-elevated/50">
-                                {%- for cell in row %}
-                                    {%- if cell.buttons %}
-                                        <td class="px-4 py-1.5"><div class="flex flex-wrap justify-end gap-2">{% for button in cell.buttons %}{{ action_button(button) }}{% endfor %}</div></td>
-                                    {%- elif cell.href %}
-                                        <td class="px-4 py-3.5"><a href="{{ cell.href }}" class="font-medium text-accent-fg hover:underline">{{ cell.text }}</a></td>
-                                    {%- elif cell.badge %}
-                                        <td class="px-4 py-3.5">{{ ui.badge(cell.text, cell.badge) }}</td>
-                                    {%- else %}
-                                        <td class="px-4 py-3.5 text-fg">{{ cell.text }}</td>
-                                    {%- endif %}
-                                {%- endfor %}
-                            </tr>
-                        {%- endfor %}
-                    {% endcall %}
-                {%- else %}
-                    <div class="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
-                        <p class="text-sm text-fg-secondary">{{ part.empty or "Nothing here yet." }}</p>
-                    </div>
-                {%- endif %}
+                {{ parts.table(part) }}
                 {%- if part.pagination %}{{ ui.pagination(part.pagination) }}{% endif %}
             {%- elif part.type == "form" %}
                 <form method="POST" action="{{ part.url }}" class="max-w-2xl space-y-6">
@@ -112,7 +75,7 @@
                     {% endcall %}
                 </form>
             {%- elif part.type == "buttons" %}
-                <div class="flex flex-wrap items-center gap-3">{% for button in part.items %}{{ action_button(button) }}{% endfor %}</div>
+                {{ parts.buttons(part) }}
             {%- elif part.type == "tabs" %}
                 {%- set ns = namespace(items=[]) %}
                 {%- for tab in part.items %}{% set ns.items = ns.items + [[tab.label, tab.href, tab.active]] %}{% endfor %}

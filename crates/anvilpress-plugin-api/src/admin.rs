@@ -7,11 +7,19 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::{Kind, Meta};
+
 /// The function a plugin exports to describe its admin pages...
 pub const ADMIN_PAGE: &str = "admin_page";
 
 /// The function a plugin exports to carry out its pages' actions...
 pub const ADMIN_ACTION: &str = "admin_action";
+
+/// The function a plugin exports to fill its cards on the dashboard...
+pub const DASHBOARD_CARD: &str = "dashboard_card";
+
+/// The function a plugin exports to fill its columns in the lists of posts and pages...
+pub const LIST_COLUMN: &str = "list_column";
 
 /// What a person may do in the admin, from the least to the most...
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -566,6 +574,62 @@ impl ActionReply {
     }
 }
 
+/// What `dashboard_card` gets: which of the plugin's cards, and for whom...
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CardRequest {
+    pub card: String,
+    pub user: User,
+}
+
+/// What `dashboard_card` answers: texts, alerts, stats, tables (without pages) and buttons that are links. A card has
+/// no actions; it links to a page that does.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Card {
+    pub components: Vec<Component>,
+}
+
+impl Card {
+    pub fn new(components: impl IntoIterator<Item = Component>) -> Self {
+        Self {
+            components: components.into_iter().collect(),
+        }
+    }
+}
+
+/// What `list_column` gets, once for a whole list: which of the plugin's columns, and the posts or pages listed...
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ColumnRequest {
+    pub column: String,
+    pub kind: Kind,
+    pub user: User,
+    pub rows: Vec<ColumnRow>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ColumnRow {
+    pub id: u64,
+    /// What the plugin's own panels hold for it...
+    #[serde(default)]
+    pub meta: Meta,
+}
+
+/// What `list_column` answers: a cell for each id, text alone, a badge or a link; an id without one stays empty...
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Column {
+    pub cells: BTreeMap<u64, Cell>,
+}
+
+impl ColumnRequest {
+    /// Answers with what `cell` makes of each row...
+    pub fn fill(&self, cell: impl Fn(&ColumnRow) -> Option<Cell>) -> Column {
+        Column {
+            cells: self.rows.iter().filter_map(|row| Some((row.id, cell(row)?))).collect(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -629,6 +693,22 @@ mod tests {
                 "{component}"
             );
         }
+    }
+
+    #[test]
+    fn a_column_is_filled_by_id() {
+        let request: ColumnRequest = serde_json::from_value(json!({
+            "column": "mood",
+            "kind": "post",
+            "user": { "id": 1, "name": "Ada", "role": "author" },
+            "rows": [{ "id": 4, "meta": { "mood": "calm" } }, { "id": 7 }],
+        }))
+        .unwrap();
+        let column = request.fill(|row| Some(Cell::badge(row.meta.get("mood")?.as_str()?, Tone::Accent)));
+        let shape = json!({ "cells": { "4": { "text": "calm", "badge": "accent" } } });
+
+        assert_eq!(serde_json::to_value(&column).unwrap(), shape);
+        assert_eq!(serde_json::from_value::<Column>(shape).unwrap(), column);
     }
 
     #[test]

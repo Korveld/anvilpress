@@ -104,3 +104,36 @@ label = "Name"
 type = "string"
 required = true
 max_length = 40
+
+[[panel]]
+name = "greeting"
+title = "Greeting"
+description = "How this one greets its readers."
+
+[[panel.field]]
+key = "salutation"
+label = "Salutation"
+type = "string"
+default = "Dear reader"
+max_length = 20
+
+[[panel.field]]
+key = "loud"
+label = "Shout it"
+type = "boolean"
+
+[[panel.field]]
+key = "times"
+label = "Times"
+type = "number"
+min = 1
+max = 5
+
+[[card]]
+name = "greetings"
+title = "Greetings today"
+role = "editor"
+
+[[column]]
+name = "greeted"
+title = "Greeted"

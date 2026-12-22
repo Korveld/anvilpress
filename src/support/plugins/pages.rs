@@ -4,7 +4,7 @@
 //! and buttons name actions and fields the manifest declares) and drawn by `admin.plugins.page` with the admin's own
 //! macros, which escape every text.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anvilpress_plugin_api::admin::{self, Cell, Component, Link, Role, Tone, Variant};
 use laravel::pagination::Paginator;
@@ -21,6 +21,8 @@ const MAX_COMPONENTS: usize = 100;
 const MAX_ITEMS: usize = 50;
 const MAX_COLUMNS: usize = 20;
 const MAX_ROWS: usize = 500;
+const MAX_CARD_COMPONENTS: usize = 10;
+const MAX_CARD_ROWS: usize = 20;
 
 /// The plugins' pages in the admin's menu, by place...
 #[derive(Debug, Default, Serialize)]
@@ -112,7 +114,7 @@ pub struct View<'a> {
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-enum Part<'a> {
+pub(super) enum Part<'a> {
     Heading {
         text: String,
     },
@@ -150,7 +152,7 @@ enum Part<'a> {
 }
 
 #[derive(Debug, Default, Serialize)]
-struct CellPart {
+pub(super) struct CellPart {
     text: String,
     href: Option<String>,
     badge: Option<Tone>,
@@ -158,7 +160,7 @@ struct CellPart {
 }
 
 #[derive(Debug, Serialize)]
-struct ButtonPart {
+pub(super) struct ButtonPart {
     label: String,
     variant: Variant,
     /// Where it goes, for a link; where it posts to, for an action...
@@ -169,7 +171,7 @@ struct ButtonPart {
 }
 
 #[derive(Debug, Serialize)]
-struct TabPart {
+pub(super) struct TabPart {
     label: String,
     href: String,
     active: bool,
@@ -203,7 +205,11 @@ impl InstalledPlugin {
         };
 
         self.ask(admin::ADMIN_PAGE, &request, |answer: admin::Page| {
-            Checker { plugin: self, page }.view(answer)
+            Checker {
+                plugin: self,
+                page: Some(page),
+            }
+            .view(answer)
         })
         .await
     }
@@ -230,7 +236,13 @@ impl InstalledPlugin {
                     message: done.message,
                     to: done
                         .to
-                        .map(|link| Checker { plugin: self, page }.link(&link))
+                        .map(|link| {
+                            Checker {
+                                plugin: self,
+                                page: Some(page),
+                            }
+                            .link(&link)
+                        })
                         .transpose()?,
                     data: done.data,
                 },
@@ -255,7 +267,7 @@ pub enum Outcome {
     Refused(BTreeMap<String, String>),
 }
 
-fn person(user: &User) -> admin::User {
+pub(super) fn person(user: &User) -> admin::User {
     admin::User {
         id: user.id,
         name: user.name.clone(),
@@ -266,7 +278,8 @@ fn person(user: &User) -> admin::User {
 /// Turns what the plugin answered into what the template draws, or says what's wrong with it...
 struct Checker<'a> {
     plugin: &'a InstalledPlugin,
-    page: &'a AdminPage,
+    /// The page whose actions it may name; a card or a column has none...
+    page: Option<&'a AdminPage>,
 }
 
 impl<'a> Checker<'a> {
@@ -283,6 +296,14 @@ impl<'a> Checker<'a> {
     }
 
     fn part(&self, component: Component, shown: &mut Vec<String>) -> Result<Part<'a>, String> {
+        match component {
+            Component::Form(form) => self.form(form, shown),
+            other => self.plain(other),
+        }
+    }
+
+    /// Any part but a form, which only pages have...
+    fn plain(&self, component: Component) -> Result<Part<'static>, String> {
         Ok(match component {
             Component::Heading(heading) => Part::Heading { text: heading.text },
             Component::Text(text) => Part::Text { text: text.text },
@@ -300,7 +321,7 @@ impl<'a> Checker<'a> {
                 Part::Stats { items: stats.items }
             }
             Component::Table(table) => self.table(table)?,
-            Component::Form(form) => self.form(form, shown)?,
+            Component::Form(_) => return Err("only a page has forms".to_owned()),
             Component::Buttons(buttons) => Part::Buttons {
                 items: self.buttons(buttons.items)?,
             },
@@ -324,7 +345,7 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn table(&self, table: admin::Table) -> Result<Part<'a>, String> {
+    fn table(&self, table: admin::Table) -> Result<Part<'static>, String> {
         at_most(table.columns.len(), MAX_COLUMNS, "columns")?;
         at_most(table.rows.len(), MAX_ROWS, "rows")?;
         if let Some(row) = table.rows.iter().find(|row| row.len() != table.columns.len()) {
@@ -443,13 +464,16 @@ impl<'a> Checker<'a> {
     }
 
     fn action(&self, name: &str) -> Result<&'a PageAction, String> {
-        self.page
-            .action(name)
-            .ok_or_else(|| format!("the page {} declares no action {name:?}", self.page.slug))
+        let page = self.page.ok_or("only a page has actions; link to one")?;
+
+        page.action(name)
+            .ok_or_else(|| format!("the page {} declares no action {name:?}", page.slug))
     }
 
     fn action_url(&self, action: &PageAction) -> String {
-        laravel::url::to(&format!("{}/{}", path(&self.plugin.slug, &self.page.slug), action.name))
+        let page = self.page.map(|page| page.slug.as_str()).unwrap_or_default();
+
+        laravel::url::to(&format!("{}/{}", path(&self.plugin.slug, page), action.name))
     }
 
     /// The address of a link, which stays in the admin...
@@ -477,6 +501,44 @@ impl<'a> Checker<'a> {
             Link::Admin(link) => Err(format!("{:?} isn't an address in the admin", link.admin)),
         }
     }
+}
+
+/// Checks a plugin's card on the dashboard: parts of its pages, less what needs a page around it...
+pub(super) fn card(plugin: &InstalledPlugin, answer: admin::Card) -> Result<Vec<Part<'static>>, String> {
+    at_most(answer.components.len(), MAX_CARD_COMPONENTS, "components")?;
+    let checker = Checker { plugin, page: None };
+
+    answer
+        .components
+        .into_iter()
+        .map(|component| match &component {
+            Component::Text(_) | Component::Alert(_) | Component::Stats(_) | Component::Buttons(_) => {
+                checker.plain(component)
+            }
+            Component::Table(table) if table.pagination.is_none() => {
+                at_most(table.rows.len(), MAX_CARD_ROWS, "rows in a card")?;
+                checker.plain(component)
+            }
+            Component::Table(_) => Err("a card's table can't have pages".to_owned()),
+            Component::Heading(_) | Component::Form(_) | Component::Tabs(_) => {
+                Err("a card holds texts, alerts, stats, tables and buttons".to_owned())
+            }
+        })
+        .collect()
+}
+
+/// Checks the cells of a plugin's column in a list, by the id of their row...
+pub(super) fn cells(plugin: &InstalledPlugin, answer: admin::Column) -> Result<HashMap<u64, CellPart>, String> {
+    let checker = Checker { plugin, page: None };
+
+    answer
+        .cells
+        .into_iter()
+        .map(|(id, cell)| match cell {
+            Cell::Buttons(_) => Err("a column's cell is text, a badge or a link".to_owned()),
+            cell => Ok((id, checker.cell(cell)?)),
+        })
+        .collect()
 }
 
 /// A path under `/admin`, with nothing a browser would read as a way out of it...

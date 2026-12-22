@@ -14,7 +14,7 @@ pub use category::{Category, CategoryFactory, CategoryPolicy};
 pub use media::{Media, MediaFactory, MediaFolder, MediaFolderFactory, MediaFolderPolicy, MediaPolicy, MediaSize};
 pub use menu::{MAX_MENU_DEPTH, Menu, MenuFactory, MenuItem, MenuItemKind};
 pub use page::{Page, PageFactory, PagePolicy, RESERVED_SLUGS};
-pub use plugin::{Plugin, PluginData, PluginPolicy};
+pub use plugin::{Plugin, PluginData, PluginPolicy, PostMeta};
 pub(crate) use post::shorten;
 pub use post::{Post, PostFactory, PostPolicy, Status};
 pub use setting::{

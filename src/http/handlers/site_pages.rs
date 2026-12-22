@@ -5,7 +5,7 @@ use percent_encoding::percent_decode_str;
 use serde::Serialize;
 
 use crate::models::{Page, SiteSettings};
-use crate::support::hooks::catalog::{self, Destination, Kind, PageAfterContent, PageBeforeContent, Rendering};
+use crate::support::hooks::catalog::{self, Destination, Kind, Meta, PageAfterContent, PageBeforeContent, Rendering};
 use crate::support::hooks::{self, SLOTS};
 use crate::support::themes::{self, Template};
 
@@ -90,6 +90,7 @@ pub async fn render(
         destination: Destination::Site,
         kind: Some(Kind::Page),
         id: Some(page.id),
+        meta: Meta::new(),
     };
     let body = Html::raw(hooks::render_content(&page.content, &rendering).await?);
     let slots =

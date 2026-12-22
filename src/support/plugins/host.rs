@@ -87,7 +87,7 @@ fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
     let request: ContentRequest = parse(input)?;
 
     let entry: Option<Entry> = block_on(async {
-        match (request.kind, request.id, request.slug) {
+        let entry: laravel::Result<Option<Entry>> = match (request.kind, request.id, request.slug) {
             (Kind::Post, Some(id), _) => match Post::query()
                 .filter(Post::id.eq(id) & Post::published())
                 .first()
@@ -113,6 +113,14 @@ fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
                 None => Ok(None),
             },
             _ => Ok(None),
+        };
+
+        match entry? {
+            Some(mut entry) => {
+                entry.meta = identity.meta(entry.kind, entry.id).await?;
+                Ok(Some(entry))
+            }
+            None => Ok(None),
         }
     })?;
 

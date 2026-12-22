@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 
 pub mod catalog;
 
-use catalog::{ContentRender, Entry, Excerpting, HeadMeta, PostExcerpt, PublicPage, Rendering};
+use catalog::{ContentRender, Entry, Excerpting, HeadMeta, Meta, PostExcerpt, PublicPage, Rendering};
 
 use crate::models::Post;
 use crate::models::shorten;
@@ -389,7 +389,15 @@ pub async fn excerpt(post: &Post) -> laravel::Result<String> {
         return Ok(summary);
     }
 
-    let filtered = hooks.apply::<PostExcerpt>(summary, &Excerpting { id: post.id }).await?;
+    let filtered = hooks
+        .apply::<PostExcerpt>(
+            summary,
+            &Excerpting {
+                id: post.id,
+                meta: Meta::new(),
+            },
+        )
+        .await?;
 
     Ok(shorten(filtered.split_whitespace().collect::<Vec<_>>().join(" ")))
 }
@@ -410,6 +418,7 @@ pub async fn head(template: &str, id: Option<u64>) -> laravel::Result<()> {
     let page = PublicPage {
         template: template.to_owned(),
         id,
+        meta: Meta::new(),
     };
     let mut extra = Head::new();
     for tag in hooks.apply::<HeadMeta>(Vec::new(), &page).await? {

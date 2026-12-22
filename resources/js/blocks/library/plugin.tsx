@@ -1,13 +1,12 @@
 import { Puzzle } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { BlockFrame } from '@/blocks/library/BlockFrame';
 import { pluginIcon, usePluginBlocks } from '@/blocks/plugins';
-import type { PluginField } from '@/blocks/plugins';
 import { registerBlock } from '@/blocks/registry';
 import type { BlockEditProps } from '@/blocks/registry';
-import type { FieldValue, PluginBlock } from '@/blocks/types';
-import { controlClasses } from '@/components/ui';
+import type { PluginBlock } from '@/blocks/types';
+import { PluginFieldInput } from '@/components/PluginFieldInput';
 
 /**
  * A plugin's block: a form of its fields, and how it looks, rendered by the plugin on the server as the preview
@@ -35,7 +34,7 @@ function PluginBlockEdit({ data, setData, editable, onExit, onRemove }: BlockEdi
                         {type.fields.length > 0 && (
                             <div className="grid gap-3 sm:grid-cols-2">
                                 {type.fields.map((field) => (
-                                    <FieldInput
+                                    <PluginFieldInput
                                         key={field.key}
                                         field={field}
                                         value={data.attrs[field.key]}
@@ -56,104 +55,6 @@ function PluginBlockEdit({ data, setData, editable, onExit, onRemove }: BlockEdi
                 )}
             </div>
         </BlockFrame>
-    );
-}
-
-function FieldInput({
-    field,
-    value,
-    onChange,
-}: {
-    field: PluginField;
-    value: FieldValue | undefined;
-    onChange: (value: FieldValue) => void;
-}) {
-    const id = useId();
-    const hint = field.description ? <p className="mt-1 text-xs text-fg-muted">{field.description}</p> : null;
-
-    if (field.type === 'boolean') {
-        return (
-            <div className="flex items-start gap-2 sm:col-span-2">
-                <input
-                    id={id}
-                    type="checkbox"
-                    checked={value === true}
-                    onChange={(event) => onChange(event.target.checked)}
-                    className="mt-0.5 size-4 accent-accent"
-                />
-                <div>
-                    <label htmlFor={id} className="text-sm font-medium text-fg">
-                        {field.label}
-                    </label>
-                    {hint}
-                </div>
-            </div>
-        );
-    }
-
-    let control;
-    if (field.type === 'select') {
-        control = (
-            <select
-                id={id}
-                value={String(value ?? '')}
-                onChange={(event) => onChange(event.target.value)}
-                className={controlClasses}
-            >
-                {!field.required && <option value="">—</option>}
-                {field.options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                        {option.label}
-                    </option>
-                ))}
-            </select>
-        );
-    } else if (field.type === 'text') {
-        control = (
-            <textarea
-                id={id}
-                value={String(value ?? '')}
-                maxLength={field.max_length ?? 10000}
-                rows={3}
-                onChange={(event) => onChange(event.target.value)}
-                className={controlClasses}
-            />
-        );
-    } else if (field.type === 'number') {
-        control = (
-            <input
-                id={id}
-                type="number"
-                step="any"
-                min={field.min ?? undefined}
-                max={field.max ?? undefined}
-                value={typeof value === 'number' ? value : ''}
-                onChange={(event) => onChange(event.target.value === '' ? null : Number(event.target.value))}
-                className={controlClasses}
-            />
-        );
-    } else {
-        control = (
-            <input
-                id={id}
-                type="text"
-                value={String(value ?? '')}
-                maxLength={field.max_length ?? 255}
-                onChange={(event) => onChange(event.target.value)}
-                className={controlClasses}
-            />
-        );
-    }
-
-    return (
-        <div className={field.type === 'text' ? 'sm:col-span-2' : undefined}>
-            <label htmlFor={id} className="mb-1 block text-sm font-medium text-fg">
-                {field.label}
-                {field.required && <span className="text-fg-muted"> (required)</span>}
-            </label>
-            {control}
-            {hint}
-        </div>
     );
 }
 

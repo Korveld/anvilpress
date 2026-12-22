@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use app::models::{Activity, Page, PluginData, Post, Status, User};
+use app::models::{Activity, Page, PluginData, Post, PostMeta, Status, User};
 use app::support::blocks;
 use app::support::hooks::Hooks;
+use app::support::hooks::catalog::PostSaved;
 use app::support::plugins::runtime::Limits;
 use app::support::plugins::{InstalledPlugin, Plugins};
 use laravel::http::client;
@@ -1130,4 +1131,443 @@ fn the_fixture_uses_the_current_bridge() {
         std::fs::read_to_string("tests/fixtures/installed-plugins/greeter/admin/anvilpress-ui.js").unwrap(),
         "copy packages/plugin-ui/anvilpress-ui.js to the fixture"
     );
+}
+
+/// A post's or page's metadata as it's stored, `{plugin}.{key}` to its value...
+async fn meta_of(post: Option<u64>, page: Option<u64>) -> laravel::Result<serde_json::Value> {
+    let rows = PostMeta::query().get().await?;
+
+    Ok(rows
+        .into_iter()
+        .filter(|row| row.post_id == post && row.page_id == page)
+        .map(|row| (format!("{}.{}", row.plugin, row.key), row.value))
+        .collect::<Map<_, _>>()
+        .into())
+}
+
+async fn fields_logged(action: &str) -> laravel::Result<Vec<serde_json::Value>> {
+    Ok(Activity::query()
+        .filter(Activity::action.eq(action))
+        .order_by(Activity::id)
+        .get()
+        .await?
+        .into_iter()
+        .map(|entry| entry.details["fields"].clone())
+        .collect())
+}
+
+#[laravel::test]
+async fn panels_are_saved_with_the_post_and_checked(app: Application) -> laravel::Result<()> {
+    let hello = turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+
+    // A new post's panels show their fields' defaults...
+    app.get("/admin/posts/create")
+        .acting_as(&author)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("plugin_panels.0.plugin", json!("hello"))
+        .equals("plugin_panels.0.title", json!("Mood"))
+        .equals("plugin_panels.0.fields.2.key", json!("line"))
+        .equals("plugin_panels.0.values", json!({ "mood": "cheerful" }))
+        .missing("plugin_panels.1");
+
+    // ...and nothing is saved when a value is wrong...
+    app.post("/admin/posts")
+        .acting_as(&author)
+        .json(json!({ "title": "Felt", "meta": { "hello": { "mood": "furious", "stars": 9, "line": "a\nb" } } }))
+        .await
+        .assert_invalid_messages(&[
+            ("meta.hello.mood", "Choose one of the options for Mood."),
+            ("meta.hello.stars", "Stars must be at most 5."),
+            ("meta.hello.line", "Line must be one line."),
+        ]);
+    app.assert_database_count("posts", 0).await;
+
+    app.post("/admin/posts")
+        .acting_as(&author)
+        .json(json!({ "title": "Felt", "meta": {
+            "hello": { "mood": "calm", "stars": 3, "line": null, "internal": "mine", "unknown": 1 },
+            "stranger": { "key": "value" },
+        } }))
+        .await
+        .assert_redirect();
+    let post = Post::query().first_or_fail().await?;
+    assert_eq!(
+        meta_of(Some(post.id), None).await?,
+        json!({ "hello.mood": "calm", "hello.stars": 3 })
+    );
+    assert!(
+        fields_logged("post.updated")
+            .await?
+            .iter()
+            .all(|fields| !fields.to_string().contains("hello"))
+    );
+
+    // Only the panel changed: the post counts as changed, and the log names the fields...
+    let address = format!("/admin/posts/{}", post.id);
+    app.put(&address)
+        .acting_as(&author)
+        .json(json!({ "title": "Felt", "slug": "felt", "excerpt": post.excerpt, "meta": { "hello": { "stars": null, "line": "Slowly" } } }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        meta_of(Some(post.id), None).await?,
+        json!({ "hello.mood": "calm", "hello.line": "Slowly" })
+    );
+    let logged = fields_logged("post.updated").await?;
+    let logged = logged.last().unwrap().to_string();
+    assert!(
+        logged.contains("hello.line") && logged.contains("hello.stars"),
+        "{logged}"
+    );
+    assert!(!logged.contains("hello.mood") && !logged.contains("Slowly"), "{logged}");
+    app.get(format!("{address}/edit"))
+        .acting_as(&author)
+        .await
+        .assert_inertia()
+        .equals("plugin_panels.0.values", json!({ "mood": "calm", "line": "Slowly" }));
+
+    // `post.saving` reads what is about to be saved, before it is...
+    app.put(&address)
+        .acting_as(&author)
+        .json(json!({ "title": "Felt", "meta": { "hello": { "line": "Forbidden" } } }))
+        .await
+        .assert_invalid_messages(&[("title", "Hello doesn't allow that line.")]);
+
+    // Off, the plugin's panel is gone and its values stay as they are...
+    hello.disable().await?;
+    app.get(format!("{address}/edit"))
+        .acting_as(&author)
+        .await
+        .assert_inertia()
+        .equals("plugin_panels", json!([]));
+    app.put(&address)
+        .acting_as(&author)
+        .json(json!({ "title": "Felt again", "meta": { "hello": { "line": "Changed" } } }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        meta_of(Some(post.id), None).await?,
+        json!({ "hello.mood": "calm", "hello.line": "Slowly" })
+    );
+
+    // They go with the post, once it's deleted for good...
+    Post::find_or_fail(post.id).await?.delete().await?;
+    app.assert_database_count("post_meta", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_change_of_a_panel_alone_is_a_change_of_the_post(app: Application) -> laravel::Result<()> {
+    let editor = User::factory().editor().create().await?;
+    let post = Post::factory()
+        .published()
+        .state(|post, _| post.slug("felt").excerpt("Short."))
+        .create()
+        .await?;
+    let _http = client::fake().with("api.example.com/readers", json!({ "count": 1 }));
+    turned_on("hello", "hello").await?;
+    app.get("/blog/felt").await.assert_ok().assert_dont_see("Slowly");
+
+    let hooks = laravel::resolve::<Hooks>().await?;
+    let told = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&told);
+    hooks.action::<PostSaved, _, _>("test", 10, move |_| {
+        count.fetch_add(1, Ordering::Relaxed);
+        async { Ok(()) }
+    });
+
+    // The plugin's `post.saving` rewrites the excerpt, so send it as the plugin leaves it...
+    let save = async |line: &str| {
+        app.put(format!("/admin/posts/{}", post.id))
+            .acting_as(&editor)
+            .json(json!({
+                "title": post.title, "slug": "felt", "content": post.content, "excerpt": "Short.",
+                "meta": { "hello": { "line": line } },
+            }))
+            .await
+            .assert_redirect();
+    };
+    save("First").await;
+    let first = told.load(Ordering::Relaxed);
+    assert_eq!(first, 1, "one save tells it once");
+    app.get("/blog/felt").await.assert_see("First");
+
+    laravel::resolve::<Hooks>().await?.remove_owner("plugin:hello");
+    let excerpt = Post::find_or_fail(post.id).await?.excerpt;
+    app.put(format!("/admin/posts/{}", post.id))
+        .acting_as(&editor)
+        .json(json!({
+            "title": post.title, "slug": "felt", "content": post.content, "excerpt": excerpt,
+            "meta": { "hello": { "line": "Second" } },
+        }))
+        .await
+        .assert_redirect();
+    assert_eq!(told.load(Ordering::Relaxed), 2, "the panel alone tells it too");
+    assert_eq!(
+        fields_logged("post.updated").await?.last().unwrap(),
+        &json!(["hello.line"])
+    );
+
+    // Saving the same again changes nothing...
+    app.put(format!("/admin/posts/{}", post.id))
+        .acting_as(&editor)
+        .json(json!({
+            "title": post.title, "slug": "felt", "content": post.content, "excerpt": excerpt,
+            "meta": { "hello": { "line": "Second" } },
+        }))
+        .await
+        .assert_redirect();
+    assert_eq!(told.load(Ordering::Relaxed), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn panels_are_for_the_role_and_the_kind_they_name(app: Application) -> laravel::Result<()> {
+    turned_on("hello", "hello").await?;
+    let editor = User::factory().editor().create().await?;
+    let author = User::factory().create().await?;
+
+    app.get("/admin/posts/create")
+        .acting_as(&editor)
+        .await
+        .assert_inertia()
+        .equals("plugin_panels.0.name", json!("mood"))
+        .equals("plugin_panels.1.name", json!("desk"));
+    app.get("/admin/pages/create")
+        .acting_as(&editor)
+        .await
+        .assert_inertia()
+        .equals("plugin_panels.0.name", json!("desk"))
+        .missing("plugin_panels.1");
+
+    // A page keeps its own metadata, apart from a post's with the same id...
+    app.post("/admin/pages")
+        .acting_as(&editor)
+        .json(json!({ "title": "About", "meta": { "hello": { "internal": "Ask Ada", "mood": "calm" } } }))
+        .await
+        .assert_redirect();
+    let page = Page::query().first_or_fail().await?;
+    assert_eq!(
+        meta_of(None, Some(page.id)).await?,
+        json!({ "hello.internal": "Ask Ada" })
+    );
+    app.put(format!("/admin/pages/{}", page.id))
+        .acting_as(&editor)
+        .json(json!({ "title": "About", "slug": "about", "meta": { "hello": { "internal": "Ask Bo" } } }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        meta_of(None, Some(page.id)).await?,
+        json!({ "hello.internal": "Ask Bo" })
+    );
+    assert_eq!(fields_logged("page.updated").await?, [json!(["hello.internal"])]);
+
+    // An author can't change what only editors see, and doesn't lose it by saving...
+    let post = Post::factory()
+        .state({
+            let author = author.id;
+            move |post, _| post.author_id(author)
+        })
+        .create()
+        .await?;
+    let address = format!("/admin/posts/{}", post.id);
+    app.put(&address)
+        .acting_as(&editor)
+        .json(json!({ "title": "Mine", "meta": { "hello": { "internal": "Check this", "mood": "calm" } } }))
+        .await
+        .assert_redirect();
+    app.put(&address)
+        .acting_as(&author)
+        .json(json!({ "title": "Mine", "meta": { "hello": { "internal": "Checked", "mood": "cheerful" } } }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        meta_of(Some(post.id), None).await?,
+        json!({ "hello.internal": "Check this", "hello.mood": "cheerful" })
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_plugin_reads_only_its_own_metadata(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("api.example.com/readers", json!({ "count": 1 }));
+    turned_on("hello", "hello").await?;
+    turned_on("hello", "other").await?;
+    let editor = User::factory().editor().create().await?;
+    let content =
+        document(json!([{ "type": "plugin", "data": { "plugin": "other", "name": "headings", "attrs": {} } }]));
+
+    app.post("/admin/posts")
+        .acting_as(&editor)
+        .json(
+            json!({ "title": "Shared", "slug": "shared", "content": content, "meta": {
+            "hello": { "line": "From hello" },
+            "other": { "line": "From other", "mood": "calm", "stars": 2 },
+        } }),
+        )
+        .await
+        .assert_redirect();
+    let post = Post::query().first_or_fail().await?;
+    app.post(format!("/admin/posts/{}/publication", post.id))
+        .acting_as(&editor)
+        .await
+        .assert_redirect();
+
+    // An action's payload...
+    let stored = |plugin: &'static str| async move {
+        let row = PluginData::query()
+            .filter(PluginData::plugin.eq(plugin) & PluginData::key.eq("published_meta"))
+            .first_or_fail()
+            .await?;
+        Ok::<_, laravel::Error>(row.value)
+    };
+    assert_eq!(
+        stored("hello").await?,
+        json!({ "mood": "cheerful", "line": "From hello" })
+    );
+    assert_eq!(
+        stored("other").await?,
+        json!({ "mood": "calm", "stars": 2, "line": "From other" })
+    );
+
+    // ...a filter's context, a block's, and what `content_get` answers.
+    let page = app.get("/blog/shared").await;
+    page.assert_ok()
+        .assert_see_html(r#"<p class="line">From hello</p>"#)
+        .assert_see_html(r#"<p class="line">From other</p>"#)
+        .assert_see_html(r#"<p class="mood">calm</p>"#)
+        .assert_see("Latest: Shared (From hello)")
+        .assert_see("Latest: Shared (From other)");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn plugins_add_cards_to_the_dashboard(app: Application) -> laravel::Result<()> {
+    turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+    let admin = User::factory().admin().create().await?;
+    app.post("/admin/p/hello/notes/add")
+        .acting_as(&author)
+        .form([("add[text]", "<b>One</b>"), ("add[kind]", "task")])
+        .await
+        .assert_redirect();
+
+    app.get("/admin")
+        .acting_as(&author)
+        .await
+        .assert_ok()
+        .assert_see("Latest notes")
+        .assert_see(&format!("For {}", author.name))
+        .assert_see("By everyone")
+        .assert_see("<b>One</b>")
+        .assert_see_html(r#"/admin/p/hello/notes""#)
+        .assert_dont_see("Upkeep");
+    app.get("/admin")
+        .acting_as(&admin)
+        .await
+        .assert_see("Upkeep")
+        .assert_see(&format!("Kept by {}", admin.name));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn plugins_add_columns_to_the_lists(app: Application) -> laravel::Result<()> {
+    turned_on("hello", "hello").await?;
+    let editor = User::factory().editor().create().await?;
+    app.get("/admin/posts")
+        .acting_as(&editor)
+        .await
+        .assert_ok()
+        .assert_dont_see("Mood of it");
+
+    let posts = Post::factory().count(3).create().await?;
+    app.put(format!("/admin/posts/{}", posts[1].id))
+        .acting_as(&editor)
+        .json(json!({ "title": "Calm one", "meta": { "hello": { "mood": "calm" } } }))
+        .await
+        .assert_redirect();
+    app.post("/admin/pages")
+        .acting_as(&editor)
+        .json(json!({ "title": "About", "meta": { "hello": { "internal": "Ask Ada" } } }))
+        .await
+        .assert_redirect();
+
+    // One call for the whole list: each cell says how many rows came with it...
+    let list = app.get("/admin/posts").acting_as(&editor).await;
+    list.assert_ok()
+        .assert_see("Mood of it")
+        .assert_see("calm of 3")
+        .assert_see("cheerful of 3")
+        .assert_dont_see("Desk");
+    app.get("/admin/posts?search=Calm")
+        .acting_as(&editor)
+        .header("hx-request", "true")
+        .header("hx-target", "results")
+        .await
+        .assert_see("calm of 1")
+        .assert_dont_see("New post");
+    app.get("/admin/pages")
+        .acting_as(&editor)
+        .await
+        .assert_ok()
+        .assert_see("Mood of it")
+        .assert_see("Ask Ada")
+        .assert_see_html(r#"/admin/p/hello/notes?id="#);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn failing_cards_and_columns_leave_the_admin_working(app: Application) -> laravel::Result<()> {
+    turned_on_within("hostile", "hostile", limits(300, 100)).await?;
+    let author = User::factory().create().await?;
+    let admin = User::factory().admin().create().await?;
+    Post::factory()
+        .state({
+            let author = author.id;
+            move |post, _| post.author_id(author).title("Still here")
+        })
+        .create()
+        .await?;
+
+    let dashboard = app.get("/admin").acting_as(&author).await;
+    dashboard
+        .assert_ok()
+        .assert_see("Recent changes")
+        .assert_see("Still here");
+    for card in ["loop", "form", "action", "outside", "pages", "nothing"] {
+        dashboard.assert_see(&format!("The {card} card"));
+    }
+    assert_eq!(
+        dashboard.text().matches("couldn't fill this card").count()
+            + dashboard.text().matches("couldn&#x27;t fill this card").count(),
+        6
+    );
+    dashboard
+        .assert_dont_see("evil.example")
+        .assert_dont_see("dashboard_card answered");
+    app.get("/admin")
+        .acting_as(&admin)
+        .await
+        .assert_see("only a page has actions; link to one")
+        .assert_see("a card's table can't have pages")
+        .assert_see("isn't an address in the admin");
+
+    let list = app.get("/admin/posts").acting_as(&author).await;
+    list.assert_ok()
+        .assert_see("Still here")
+        .assert_dont_see_html("javascript:");
+    for column in ["loop", "buttons", "outside"] {
+        list.assert_see(&format!("couldn't fill its column “The {column} column”"));
+    }
+
+    Ok(())
 }

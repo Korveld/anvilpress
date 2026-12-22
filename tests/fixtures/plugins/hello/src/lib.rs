@@ -5,14 +5,28 @@
 
 use anvilpress_plugin::prelude::*;
 
-filter!(content_render, |html, _rendering| {
+/// The line from the plugin's panel, as HTML...
+fn line(meta: &anvilpress_plugin::Meta) -> String {
+    match meta.get("line").and_then(|line| line.as_str()) {
+        Some(line) => format!(r#"<p class="line">{line}</p>"#),
+        None => String::new(),
+    }
+}
+
+filter!(content_render, |html, rendering| {
     let greeting: String = settings::get("greeting")?.unwrap_or_else(|| "Hello".to_owned());
 
-    Ok(format!(r#"{html}<p class="hello">{greeting} from a plugin</p>"#))
+    Ok(format!(
+        r#"{html}<p class="hello">{greeting} from a plugin</p>{}"#,
+        line(&rendering.meta)
+    ))
 });
 
 action!(post_published, |post| {
     storage::set("last_published", &post.id)?;
+    if post.meta.contains_key("line") {
+        storage::set("published_meta", &post.meta)?;
+    }
     log::info(format!("post {} was published", post.id));
 
     Ok(())
@@ -20,7 +34,13 @@ action!(post_published, |post| {
 
 filter!(post_after_content, |html, _post| {
     let title = match storage::get::<u64>("last_published")? {
-        Some(id) => content::post(id)?.map_or_else(|| "nothing".to_owned(), |post| post.title),
+        Some(id) => content::post(id)?.map_or_else(
+            || "nothing".to_owned(),
+            |post| match post.meta.get("line").and_then(|line| line.as_str()) {
+                Some(line) => format!("{} ({line})", post.title),
+                None => post.title,
+            },
+        ),
         None => "nothing".to_owned(),
     };
     let readers: serde_json::Value = http::get("https://api.example.com/readers")?.json()?;
@@ -34,6 +54,9 @@ filter!(post_after_content, |html, _post| {
 filter!(post_saving, |mut draft, saving| {
     if draft.title.trim() == "Forbidden" {
         return Err(reject("title", "Hello doesn't allow that title."));
+    }
+    if saving.meta.get("line").is_some_and(|line| line == "Forbidden") {
+        return Err(reject("title", "Hello doesn't allow that line."));
     }
     if saving.id.is_none() {
         storage::delete("last_published")?;
@@ -61,7 +84,11 @@ render_block!(|block| match block.name.as_str() {
             .iter()
             .filter(|block| matches!(block, anvilpress_plugin::Block::Heading(_)))
             .count();
-        Ok(format!(r#"<p class="headings">{count} headings</p>"#))
+        let mood = block.context.meta.get("mood").and_then(|mood| mood.as_str());
+        let mood = mood
+            .map(|mood| format!(r#"<p class="mood">{mood}</p>"#))
+            .unwrap_or_default();
+        Ok(format!(r#"<p class="headings">{count} headings</p>{mood}"#))
     }
     other => Err(Error::msg(format!("Hello has no block {other}"))),
 });
@@ -205,4 +232,39 @@ admin_action!(|request| {
             Ok(ActionReply::done("Note deleted.").to(Link::page("notes").query("kind", "task & idea")))
         }
     }
+});
+
+dashboard_card!(|request| {
+    use admin::{Button, Card, Cell, Component, Link, Stat, Table, Tone};
+
+    if request.card != "notes" {
+        return Ok(Card::new([Component::text(format!("Kept by {}", request.user.name))]));
+    }
+    let notes = notes()?;
+    let mut table = Table::new(["Note", "Kind"]).empty("Nobody wrote anything.");
+    for note in &notes {
+        table = table.row([Cell::text(&note.text), Cell::badge(&note.kind, Tone::Accent)]);
+    }
+
+    Ok(Card::new([
+        Component::text(format!("For {}", request.user.name)),
+        Component::stats([Stat::new("Notes kept", notes.len()).note("By everyone")]),
+        table.into(),
+        Component::buttons([Button::link("All notes", Link::page("notes"))]),
+    ]))
+});
+
+// Columns: the mood as a badge that says how many rows came with the call, or the desk's note as a link...
+list_column!(|request| {
+    use admin::{Cell, Link, Tone};
+
+    let rows = request.rows.len();
+    Ok(request.fill(|row| {
+        if request.column == "internal" {
+            let note = row.meta.get("internal")?.as_str()?;
+            return Some(Cell::link(note, Link::page("notes").query("id", row.id)));
+        }
+        let mood = row.meta.get("mood")?.as_str()?;
+        Some(Cell::badge(format!("{mood} of {rows}"), Tone::Success))
+    }))
 });

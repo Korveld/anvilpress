@@ -2,6 +2,7 @@ pub mod media;
 pub mod menus;
 pub mod pages;
 pub mod plugins;
+pub mod post_meta;
 pub mod posts;
 pub mod publishing;
 pub mod taxonomies;

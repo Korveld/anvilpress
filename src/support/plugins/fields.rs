@@ -1,4 +1,5 @@
-//! Fields a plugin declares for people to fill in: its settings, its blocks' attributes and its admin pages' forms.
+//! Fields a plugin declares for people to fill in: its settings, its blocks' attributes, its admin pages' forms and its
+//! panels in the editor.
 //! A field has a type, a label and limits; values come from forms as text and are
 //! checked here, on the server, before anything is stored or handed to the plugin.
 
@@ -173,6 +174,10 @@ impl Field {
     fn check_value(&self, value: &Value) -> Result<(), String> {
         match (self.kind, value) {
             (FieldType::String | FieldType::Text, Value::String(text)) => {
+                // PostgreSQL's JSON can't hold it...
+                if text.contains('\0') {
+                    return Err(format!("{} has a character that can't be saved.", self.label));
+                }
                 if text.chars().count() > self.max_length() {
                     return Err(format!(
                         "{} must be at most {} characters.",

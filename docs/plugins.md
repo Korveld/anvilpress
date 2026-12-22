@@ -305,6 +305,95 @@ Ok(ActionReply::data(serde_json::json!([3, 5, 8])))
 
 `connect` also puts the palette on the page's root element and sets its `color-scheme`, so its styles can use `var(--ap-bg-surface)` and look like the admin in both themes (`connect({ applyTheme: false })` leaves that to you): `--ap-bg-canvas`, `--ap-bg-surface`, `--ap-bg-elevated`, `--ap-border-subtle`, `--ap-border-strong`, `--ap-text-primary`, `--ap-text-secondary`, `--ap-text-muted`, `--ap-accent-brand`, `--ap-accent-primary`, `--ap-accent-hover`, `--ap-accent-subtle`, `--ap-accent-text`, `--ap-status-success`, `--ap-status-warning`, `--ap-status-danger`.
 
+## Panels in the editor
+
+A panel is a group of fields beside a post or a page in the editor, like a meta box in WordPress. What people fill in is the plugin's **metadata** of that post or page, saved together with it.
+
+```toml
+[[panel]]
+name = "reading"                          # lowercase letters, digits and _
+title = "Reading"
+description = "What readers see before the text."
+on = ["post"]                             # or ["page"]; both without it
+role = "author"                           # the least a person must be; "author" without it
+
+[[panel.field]]
+key = "level"
+label = "Level"
+type = "select"
+default = "easy"
+options = [{ value = "easy", label = "Easy" }, { value = "deep", label = "Deep" }]
+```
+
+Fields are declared like [settings](#settings), without `secret`. A key is one value in the plugin's metadata, so it can't be in two panels. A plugin declares at most 10 panels, each with at least one field. No plugin code runs in the editor: AnvilPress draws the fields and checks them on the server when the post is saved. A wrong value refuses the save with a message on its field; so does an empty `required` field, even for a draft. An empty field with a default takes the default.
+
+A panel is shown to those who may edit the post and have at least its `role`. Someone below the role neither sees its values nor changes them by saving.
+
+A plugin gets its metadata as `meta`, an object by key with the defaults filled in, and never another plugin's:
+
+- in an Entry, which is what actions, the filters around the content and `content_get` give it;
+- in the context of `content.render`, `post.excerpt`, `head`, and of its own blocks and shortcodes;
+- in the context of `post.saving` and `page.saving`, with the values about to be saved. A filter can refuse the save because of them but not change them;
+- in the rows of [its list columns](#list-columns).
+
+`meta` is `{}` where there is no post or page (the editor's preview, a list of posts), and holds only the defaults in `post.deleted` and `page.deleted`: the values are gone by then. Saving a changed panel counts as changing the post, so `post.saved` is told even when nothing else changed; the activity log names the fields as `{plugin}.{key}`, never their values.
+
+While a plugin is off its metadata is kept and shown nowhere, and it's back when the plugin is turned on. The same goes for a field the manifest no longer declares. Metadata is deleted with its post or page.
+
+```rust
+filter!(content_render, |html, rendering| {
+    let level = rendering.meta.get("level").and_then(|level| level.as_str()).unwrap_or("easy");
+    Ok(format!(r#"<p class="level">Level: {level}</p>{html}"#))
+});
+```
+
+## Dashboard cards
+
+```toml
+[[card]]
+name = "subscribers"                      # lowercase letters, digits and _
+title = "Subscribers"
+role = "editor"                           # the least a person must be; "admin" without it
+```
+
+A plugin with cards (at most 10) exports `dashboard_card`. It gets `{"card", "user"}` and answers `{"components": [...]}` with [the components of admin pages](#describing-a-page): `text`, `alert`, `stats`, `table` (up to 20 rows, without `pagination`) and `buttons` that are links; at most 10 of them. A card has no forms and no actions: link to a page that has. It's called each time someone opens the dashboard, so keep what's slow to work out in the storage.
+
+```rust
+dashboard_card!(|request| {
+    use admin::{Button, Card, Component, Link, Stat};
+
+    let count: u64 = storage::get("subscribers")?.unwrap_or_default();
+    Ok(Card::new([
+        Component::stats([Stat::new("Subscribers", count)]),
+        Component::buttons([Button::link("See them", Link::page("subscribers"))]),
+    ]))
+});
+```
+
+A plugin that fails gets a card that says so, with the reason for admins; the rest of the dashboard is as usual.
+
+## List columns
+
+```toml
+[[column]]
+name = "level"                            # lowercase letters, digits and _
+title = "Level"
+on = ["post"]                             # or ["page"]; both without it
+role = "author"                           # the least a person must be; "author" without it
+```
+
+A plugin with columns (at most 5) exports `list_column`, called once for a whole list however many rows it has. It gets `{"column", "kind", "user", "rows": [{"id", "meta"}]}` and answers `{"cells": {"12": …}}`, a cell by id: text (`"Easy"`), a badge (`{"text": "Easy", "badge": "success"}`) or a link (`{"text": "Easy", "link": {"page": "levels"}}`), as in [a table](#describing-a-page). A row without a cell stays empty. The rows are what the person sees in the list, drafts included.
+
+```rust
+list_column!(|request| {
+    use admin::{Cell, Tone};
+
+    Ok(request.fill(|row| Some(Cell::badge(row.meta.get("level")?.as_str()?, Tone::Neutral))))
+});
+```
+
+When a plugin fails, its column is empty and a line above the list says so.
+
 ## Styles and scripts
 
 A plugin's files for the public site live in its `assets/` folder, served at `/plugins/{slug}/…` while the plugin is on. Name the ones pages need in the manifest:
@@ -332,7 +421,7 @@ A plugin has no file system, no environment, no clock beyond what the host funct
 
 ## Functions a plugin exports
 
-For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)). A plugin with blocks also exports `render_block`, and one with shortcodes `render_shortcode` (see [Blocks](#blocks) and [Shortcodes](#shortcodes)). One with admin pages made of components exports `admin_page`, and one whose pages have actions `admin_action` (see [Admin pages](#admin-pages)).
+For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)). A plugin with blocks also exports `render_block`, and one with shortcodes `render_shortcode` (see [Blocks](#blocks) and [Shortcodes](#shortcodes)). One with [dashboard cards](#dashboard-cards) exports `dashboard_card`, and one with [list columns](#list-columns) `list_column`. One with admin pages made of components exports `admin_page`, and one whose pages have actions `admin_action` (see [Admin pages](#admin-pages)).
 
 ## Host functions
 
@@ -417,7 +506,7 @@ action!(post_published, |post| {
 });
 ```
 
-`render_block!(|block| …)` and `render_shortcode!(|shortcode| …)` export the renderers of the plugin's blocks and shortcodes: the handler gets the request (`block.name`, `block.attrs`, `block.document`…) and returns the HTML. `admin_page!(|request| …)` and `admin_action!(|request| …)` do the same for [admin pages](#admin-pages).
+`render_block!(|block| …)` and `render_shortcode!(|shortcode| …)` export the renderers of the plugin's blocks and shortcodes: the handler gets the request (`block.name`, `block.attrs`, `block.document`…) and returns the HTML. `admin_page!(|request| …)` and `admin_action!(|request| …)` do the same for [admin pages](#admin-pages), `dashboard_card!(|request| …)` for [dashboard cards](#dashboard-cards) and `list_column!(|request| …)` for [list columns](#list-columns).
 
 `filter!(hook, handler)` and `action!(hook, handler)` take the hook's name with `_` for `.` — the same name as the export, so the two can't differ — and a closure or function. A filter's handler gets the value and its context with their types (`html: String`, `post: Entry`…) and returns the value; an action's handler gets the payload. Any error converts with `?` and fails the call; `reject(field, message)` refuses a `post.saving`, a `page.saving` or an admin page's action.
 
@@ -475,6 +564,7 @@ Plugins exchange JSON with the core. A filter's handler receives `{"value": …,
 | `trashed` | Whether it's in the trash |
 | `url` | Its public address while the site shows it, otherwise `null` |
 | `content` | The block document (`{"version": 1, "blocks": [...]}`) |
+| `meta` | What the plugin's own [panels](#panels-in-the-editor) hold for it, by field |
 
 **MediaFile** — an uploaded file: `id`, `author_id`, `filename`, `url`, `mime_type`, `size` (bytes), `width` and `height` (images only).
 
@@ -496,10 +586,10 @@ Actions are told once the change is committed, never for a change that was rolle
 
 | Filter | Value | Context | What it changes |
 | --- | --- | --- | --- |
-| `post.saving` | `{title, slug, excerpt, content}` | `{id, author_id, parent_id}`; `id` is `null` for a new post | A post about to be saved from the editor; may refuse the save on `title`, `slug`, `excerpt` or `content`. `slug` is `null` when the author left it empty |
-| `page.saving` | `{title, slug, content}` | `{id, author_id, parent_id}` | The same for pages; may refuse on `title`, `slug` or `content` |
-| `content.render` | HTML | `{destination, kind, id}`; `destination` is `"site"`, `"feed"` or `"preview"`; `kind` and `id` are `null` in the editor's preview | A post's or page's content as HTML, wherever it's shown |
-| `post.excerpt` | Plain text | `{id}` | A post's summary in lists, the feed and its meta description; shortened again to 160 characters |
-| `head` | A list of `{name, content}` | `{template, id}`; `template` is the kind of page (`front-page`, `home`, `single`, `page`, `category`, `tag`, `search`), `id` the post, page, category or tag shown | Extra `<meta>` tags on a public page. Names are letters, digits and `:._-`, up to 64; at most 50 tags. Tags the core writes from the page (the description, `robots`, Open Graph and Twitter tags) aren't replaced |
+| `post.saving` | `{title, slug, excerpt, content}` | `{id, author_id, parent_id, meta}`; `id` is `null` for a new post, `meta` is what the plugin's panels are about to hold | A post about to be saved from the editor; may refuse the save on `title`, `slug`, `excerpt` or `content`. `slug` is `null` when the author left it empty |
+| `page.saving` | `{title, slug, content}` | `{id, author_id, parent_id, meta}` | The same for pages; may refuse on `title`, `slug` or `content` |
+| `content.render` | HTML | `{destination, kind, id, meta}`; `destination` is `"site"`, `"feed"` or `"preview"`; `kind` and `id` are `null` in the editor's preview | A post's or page's content as HTML, wherever it's shown |
+| `post.excerpt` | Plain text | `{id, meta}` | A post's summary in lists, the feed and its meta description; shortened again to 160 characters |
+| `head` | A list of `{name, content}` | `{template, id, meta}`; `template` is the kind of page (`front-page`, `home`, `single`, `page`, `category`, `tag`, `search`), `id` the post, page, category or tag shown | Extra `<meta>` tags on a public page. Names are letters, digits and `:._-`, up to 64; at most 50 tags. Tags the core writes from the page (the description, `robots`, Open Graph and Twitter tags) aren't replaced |
 | `post.before_content`, `post.after_content` | HTML, empty at first | Entry | What the theme shows before or after a post's content (see "Places for plugins" in `docs/themes.md`) |
 | `page.before_content`, `page.after_content` | HTML, empty at first | Entry | The same for pages |
