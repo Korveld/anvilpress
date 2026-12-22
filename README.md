@@ -22,11 +22,12 @@ What works today:
 - **Search**: published posts, matched in the site's language (PostgreSQL stems the words, so “smith” finds “smiths”).
 - **SEO**: titles, descriptions, canonical addresses, Open Graph and Twitter tags, JSON-LD, `sitemap.xml`, an RSS feed and `robots.txt`.
 - **Speed**: guests' pages come from a page cache that any change in the admin clears at once; the public site sets no cookies.
+- **Plugins**: sandboxed WebAssembly modules that change content, react to events, and add blocks, shortcodes, admin pages, editor panels, dashboard cards and list columns, each reaching only what an admin agreed to. See [Plugins](#plugins).
+- **API**: a JSON API for headless sites, scripts and apps, with personal tokens that can be limited to reading. See [API](#api).
 - **Security**: an account lock against password guessing, optional two-factor sign-in with an authenticator app, an activity log of who changed what, a strict Content Security Policy and other security headers, uploads checked by their contents with SVGs cleaned, and every admin route tested against every role. See [Security](#security).
 
 Planned:
 
-- **Extensibility**: core hooks and events, sandboxed WebAssembly plugins (Extism) with explicit permissions, and a REST API for headless mode.
 - **Deployment**: a single binary, a Docker image, migrations on startup and a health-check endpoint.
 - **WordPress migration**: WXR import and redirects from old WordPress URLs.
 
@@ -35,6 +36,22 @@ Planned:
 A theme lives in `themes/{slug}/`: a `theme.toml` manifest, MiniJinja templates in `views/`, static files in `assets/` and a `screenshot.png`. Copy a theme's folder there, restart the app, and activate it under **Themes** in the admin panel. Themes need no build step.
 
 [docs/themes.md](docs/themes.md) explains how to write one: the template hierarchy, the data each template receives, menus, static files, error pages and overriding a theme's templates without editing them.
+
+## Plugins
+
+A plugin lives in `plugins/{slug}/`: a `plugin.toml` manifest and a `plugin.wasm` module, plus styles, scripts and admin pages if it has any. Copy a plugin's folder there, restart the app, and turn it on under **Plugins** in the admin panel, which first shows what the plugin may reach. It runs in a sandbox with limits on time and memory; one that fails is skipped, and turned off if it keeps failing.
+
+[docs/plugins.md](docs/plugins.md) explains how to write one, in Rust with the SDK or in any language Extism has a PDK for. [examples/plugins](examples/plugins/README.md) has three to start from: a reading time, a table of contents and publishing statistics. Plugins and themes may be under any license, thanks to an exception to the AGPL ([LICENSE-EXCEPTION.md](LICENSE-EXCEPTION.md)).
+
+## API
+
+`/api/v1` gives published posts, pages, categories, tags and menus as JSON to anyone, with the content as blocks and as HTML. With a token from **Your profile → API tokens**, it also does what the token's owner may do in the admin: write, publish and trash posts and pages, manage categories and tags, and upload files.
+
+```sh
+curl https://example.com/api/v1/posts
+```
+
+[docs/api.md](docs/api.md) describes the endpoints, tokens, limits, and how to let scripts on other sites use the API.
 
 ## Security
 
@@ -46,6 +63,8 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 - **Input and output**: escaped templates, block content limited to a few inline tags and cleaned again when shown, CSRF protection on every change, and queries that never build SQL from text.
 - **Uploads**: types from the file's contents, never its name; SVGs rewritten to plain drawing; files served in a sandbox.
 - **Headers**: a Content Security Policy (with a per-request nonce in the admin, and only the site's own files on the public site), HSTS over HTTPS, and referrer, permissions and opener policies.
+- **Plugins**: a WebAssembly sandbox without files, environment or network beyond the hosts an admin agreed to.
+- **API**: personal tokens stored as hashes, the same role checks as in the admin, and no use of the admin's session.
 - **Dependencies**: `cargo audit`, `npm audit` and `cargo deny` in CI, and Dependabot.
 
 [docs/security.md](docs/security.md) describes what AnvilPress does and what to set up on a production server: HTTPS, `APP_KEY`, HSTS, proxies and two-factor sign-in for admins. To report a vulnerability, see [SECURITY.md](SECURITY.md).
@@ -70,7 +89,7 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 | 3 | Block editor | ✅ Done (v0.0.4) |
 | 4 | Public site and themes | ✅ Done (v0.0.5) |
 | 5 | Security hardening | ✅ Done (v0.0.6) |
-| 6 | Extensibility: hooks, plugins, REST API | ⏳ Planned |
+| 6 | Extensibility: hooks, plugins, REST API | 🚧 In progress |
 | 7 | Deployment | ⏳ Planned |
 
 ## Branches and versions

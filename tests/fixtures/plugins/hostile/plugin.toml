@@ -1,0 +1,121 @@
+name = "Hostile"
+version = "6.6.6"
+api = 1
+description = "Everything a plugin shouldn't do."
+
+[permissions]
+http = ["api.example.com"]
+
+[[hook]]
+name = "content.render"
+
+[[hook]]
+name = "post.excerpt"
+
+[[hook]]
+name = "post.after_content"
+
+[[hook]]
+name = "post.before_content"
+
+[[hook]]
+name = "head"
+
+[[hook]]
+name = "page.before_content"
+
+[[hook]]
+name = "page.after_content"
+
+[[hook]]
+name = "post.saving"
+
+[[page]]
+slug = "loop"
+title = "The loop page"
+role = "author"
+
+[[page]]
+slug = "html"
+title = "The html page"
+role = "author"
+
+[[page]]
+slug = "outside"
+title = "The outside page"
+role = "author"
+
+[[page]]
+slug = "script"
+title = "The script page"
+role = "author"
+
+[[page]]
+slug = "undeclared"
+title = "The undeclared page"
+role = "author"
+
+[[page]]
+slug = "fields"
+title = "The fields page"
+role = "author"
+
+[[page.action]]
+name = "go"
+
+[[page.action.field]]
+key = "to"
+label = "To"
+type = "string"
+
+[[page]]
+slug = "uneven"
+title = "The uneven page"
+role = "author"
+
+[[page]]
+slug = "nothing"
+title = "The nothing page"
+role = "author"
+
+[[card]]
+name = "loop"
+title = "The loop card"
+role = "author"
+
+[[card]]
+name = "form"
+title = "The form card"
+role = "author"
+
+[[card]]
+name = "action"
+title = "The action card"
+role = "author"
+
+[[card]]
+name = "outside"
+title = "The outside card"
+role = "author"
+
+[[card]]
+name = "pages"
+title = "The pages card"
+role = "author"
+
+[[card]]
+name = "nothing"
+title = "The nothing card"
+role = "author"
+
+[[column]]
+name = "loop"
+title = "The loop column"
+
+[[column]]
+name = "buttons"
+title = "The buttons column"
+
+[[column]]
+name = "outside"
+title = "The outside column"

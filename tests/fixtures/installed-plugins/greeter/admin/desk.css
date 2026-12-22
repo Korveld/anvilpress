@@ -1,0 +1,10 @@
+body {
+    margin: 0;
+    background: var(--ap-bg-canvas);
+    color: var(--ap-text-primary);
+    font-family: system-ui, sans-serif;
+}
+
+#more {
+    height: 900px;
+}

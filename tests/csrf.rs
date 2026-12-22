@@ -44,6 +44,11 @@ fn address(uri: &str) -> String {
 #[laravel::test]
 async fn every_route_that_changes_state_checks_for_forgery(app: Application) {
     for route in routes(&app).await {
+        // The API takes a token from a header, which no other site can make a browser send, and never the session's
+        // cookie (`tests/api.rs`)...
+        if route.uri.starts_with("/api/") {
+            continue;
+        }
         if changes_state(&route) && !GUARDED_ELSEWHERE.contains(&route.uri.as_str()) {
             assert!(
                 route

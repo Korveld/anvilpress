@@ -1,7 +1,5 @@
 use laravel::auth::Authenticated;
-use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::invalid;
 use laravel::view::View;
 use serde::Serialize;
 
@@ -59,17 +57,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 }
 
 pub async fn store(Valid(form): Valid<StoreCategory>) -> laravel::Result<Redirect> {
-    if taxonomies::category_name_taken(&form.name, None).await? {
-        invalid!(name => "Another category already has this name.");
-    }
-
-    let slug = slug_for(form.slug.as_deref(), &form.name, None).await?;
-
-    create!(Category {
-        name: &form.name,
-        slug: &slug,
-    })
-    .await?;
+    taxonomies::create_category(&form.name, form.slug.as_deref()).await?;
 
     Ok(redirect!(index).with("status", "Category added."))
 }
@@ -85,18 +73,8 @@ pub async fn edit(Authenticated(user): Authenticated<User>, category: Category) 
     ))
 }
 
-pub async fn update(mut category: Category, Valid(form): Valid<UpdateCategory>) -> laravel::Result<Redirect> {
-    if taxonomies::category_name_taken(&form.name, Some(category.id)).await? {
-        invalid!(name => "Another category already has this name.");
-    }
-
-    let slug = slug_for(form.slug.as_deref(), &form.name, Some(category.id)).await?;
-
-    update!(category {
-        name: &form.name,
-        slug: &slug,
-    })
-    .await?;
+pub async fn update(category: Category, Valid(form): Valid<UpdateCategory>) -> laravel::Result<Redirect> {
+    taxonomies::save_category(category, &form.name, form.slug.as_deref()).await?;
 
     Ok(redirect!(index).with("status", "Category saved."))
 }
@@ -115,22 +93,3 @@ const TAXONOMY: Taxonomy = Taxonomy {
     title: "Categories",
     one: "category",
 };
-
-/// A slug the editor typed must be free; without one, the name's slug gets a numeric suffix when taken...
-async fn slug_for(typed: Option<&str>, name: &str, except: Option<u64>) -> laravel::Result<String> {
-    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
-        return taxonomies::unique_category_slug(name, except).await;
-    };
-
-    let slug = typed.slug();
-
-    if slug.is_empty() {
-        invalid!(slug => "The slug needs at least one letter or number.");
-    }
-
-    if taxonomies::category_slug_taken(&slug, except).await? {
-        invalid!(slug => "Another category already uses this slug.");
-    }
-
-    Ok(slug)
-}

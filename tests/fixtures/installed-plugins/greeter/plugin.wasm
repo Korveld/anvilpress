@@ -1,0 +1,33 @@
+;; A plugin in WebAssembly's text format, which loads without a build step, for the tests of the admin's plugins
+;; page, plugins' pages and the editor: its block renders a fixed paragraph, its admin page is always the same, and
+;; every action is done, with the same data for its page in a frame (`admin/`); its dashboard card never changes, and
+;; its list column marks the first post or page.
+(module
+  (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
+  (import "extism:host/env" "store_u8" (func $store_u8 (param i64 i32)))
+  (import "extism:host/env" "output_set" (func $output_set (param i64 i64)))
+  (memory 1)
+  (data (i32.const 0) "{\"html\":\"<p class=\\\"greeter\\\">Greetings from a plugin</p>\"}")
+  (data (i32.const 59) "{\"components\":[{\"type\":\"alert\",\"text\":\"Greetings are going out.\"},{\"type\":\"form\",\"action\":\"greet\",\"title\":\"Send a greeting\",\"submit\":\"Send\"},{\"type\":\"buttons\",\"items\":[{\"label\":\"Stop greeting\",\"action\":\"stop\",\"variant\":\"danger\",\"confirm\":{\"title\":\"Stop greeting?\",\"message\":\"Readers will miss it.\"}}]}]}")
+  (data (i32.const 362) "{\"done\":{\"message\":\"The greeter did it.\",\"data\":{\"greetings\":[3,5,8]}}}")
+  (data (i32.const 433) "{\"components\":[{\"type\":\"text\",\"text\":\"Greetings went out today.\"},{\"type\":\"stats\",\"items\":[{\"label\":\"Greetings\",\"value\":\"16\",\"note\":\"Since Monday\"}]},{\"type\":\"buttons\",\"items\":[{\"label\":\"Open the greetings\",\"link\":{\"page\":\"greetings\"}}]}]}")
+  (data (i32.const 672) "{\"cells\":{\"1\":{\"text\":\"Greeted\",\"badge\":\"success\"}}}")
+  (func $answer (param $start i32) (param $length i32) (result i32)
+    (local $offset i64)
+    (local $index i32)
+    (local.set $offset (call $alloc (i64.extend_i32_u (local.get $length))))
+    (block $done
+      (loop $copy
+        (br_if $done (i32.ge_u (local.get $index) (local.get $length)))
+        (call $store_u8
+          (i64.add (local.get $offset) (i64.extend_i32_u (local.get $index)))
+          (i32.load8_u (i32.add (local.get $start) (local.get $index))))
+        (local.set $index (i32.add (local.get $index) (i32.const 1)))
+        (br $copy)))
+    (call $output_set (local.get $offset) (i64.extend_i32_u (local.get $length)))
+    (i32.const 0))
+  (func (export "render_block") (result i32) (call $answer (i32.const 0) (i32.const 59)))
+  (func (export "admin_page") (result i32) (call $answer (i32.const 59) (i32.const 303)))
+  (func (export "admin_action") (result i32) (call $answer (i32.const 362) (i32.const 71)))
+  (func (export "dashboard_card") (result i32) (call $answer (i32.const 433) (i32.const 239)))
+  (func (export "list_column") (result i32) (call $answer (i32.const 672) (i32.const 52))))

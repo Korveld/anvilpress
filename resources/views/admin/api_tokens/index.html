@@ -1,0 +1,47 @@
+{% extends "admin.layouts.app" %}
+{% import "admin.api_tokens.list" as api_tokens %}
+
+{% block title %}API tokens{% endblock %}
+
+{% block breadcrumbs %}
+    <a href="{{ route("profile::edit") }}" class="hover:text-fg">Your profile</a>
+    <span class="mx-1.5 text-fg-muted">/</span>
+    <span class="text-fg" aria-current="page">API tokens</span>
+{% endblock %}
+
+{% block content %}
+    <div class="max-w-3xl space-y-6">
+        <p class="text-sm text-fg-secondary">
+            A token lets a script or another site use the API at <code class="font-mono text-fg">{{ api_url }}</code> as you.
+            It can do what your role can, within the access you give it, and never your profile, users or settings.
+        </p>
+
+        {%- if new_token %}
+            {% call ui.card("Your new token") %}
+                <div class="space-y-3">
+                    <p class="text-sm text-fg-secondary">Copy it now and keep it as you would a password: this is the only time it's shown.</p>
+                    <p><code class="block select-all break-all rounded-md bg-elevated px-3 py-2 font-mono text-sm text-fg">{{ new_token }}</code></p>
+                </div>
+            {% endcall %}
+        {%- endif %}
+
+        {%- if tokens %}
+            {{ api_tokens.list(tokens) }}
+        {%- else %}
+            <div class="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
+                <p class="text-sm text-fg-secondary">You have no tokens yet.</p>
+            </div>
+        {%- endif %}
+
+        {% call ui.card("New token") %}
+            <form method="POST" action="{{ route("api_tokens::store") }}" class="max-w-xl space-y-4">
+                {{ csrf_field() }}
+                {{ ui.input("name", "Name", hint="What it's for, such as “Mobile app”. The activity log shows it.", attrs={"required": true, "maxlength": 100, "autocomplete": "off"}) }}
+                {{ ui.select("access", "Access", [["read", "Read only"], ["write", "Read and write"]], selected="read") }}
+                {{ ui.select("expires_in", "Expires after", lifetimes, selected="90") }}
+                {{ ui.input("current_password", "Your password", type="password", attrs={"required": true, "autocomplete": "current-password"}) }}
+                {{ ui.button("Create token", attrs={"type": "submit"}) }}
+            </form>
+        {% endcall %}
+    </div>
+{% endblock %}

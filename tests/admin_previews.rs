@@ -24,7 +24,7 @@ async fn previews_render_blocks_like_the_site(app: Application) -> laravel::Resu
         .assert_ok()
         .assert_json_path(
             "html",
-            "<h2>Hello</h2>\n<p>Some <strong>bold</strong> text.</p>\n\
+            "<h2 id=\"h-hello\">Hello</h2>\n<p>Some <strong>bold</strong> text.</p>\n\
              <table><thead><tr><th>a</th></tr></thead><tbody>\n<tr><td>1</td></tr>\n</tbody></table>\n",
         );
 

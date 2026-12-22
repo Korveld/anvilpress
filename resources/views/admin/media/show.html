@@ -3,10 +3,10 @@
 {% block title %}{{ media.filename }}{% endblock %}
 
 {% block breadcrumbs %}
-    <a href="{{ route("media::index") }}" class="hover:text-fg">Media</a>
+    <a href="{{ route("admin::media::index") }}" class="hover:text-fg">Media</a>
     {%- for crumb in breadcrumbs %}
         <span class="mx-1.5 text-fg-muted">/</span>
-        <a href="{{ route("media::index") }}?folder={{ crumb.id }}" class="hover:text-fg">{{ crumb.name }}</a>
+        <a href="{{ route("admin::media::index") }}?folder={{ crumb.id }}" class="hover:text-fg">{{ crumb.name }}</a>
     {%- endfor %}
     <span class="mx-1.5 text-fg-muted">/</span>
     <span class="text-fg" aria-current="page">{{ media.filename }}</span>
@@ -45,7 +45,7 @@
 
             {%- if can_move %}
                 {% call ui.card("Move to folder") %}
-                    <form method="POST" action="{{ route("media::update", media) }}" class="space-y-4">
+                    <form method="POST" action="{{ route("admin::media::update", media) }}" class="space-y-4">
                         {{ csrf_field() }}
                         <input type="hidden" name="_method" value="PUT">
                         {{ ui.select("folder_id", "Folder", folders, selected=(media.folder_id|string if media.folder_id else "")) }}
@@ -72,7 +72,7 @@
                         {%- if featured_in %}
                             <p class="text-sm text-fg-secondary">It's the featured image of {{ featured_in }} {{ "post" if featured_in == 1 else "posts" }}, which will have none.</p>
                         {%- endif %}
-                        {{ ui.confirm("Delete “" ~ media.filename ~ "”?", "The file and its resized copies are removed. This can't be undone.", action=route("media::destroy", media)) }}
+                        {{ ui.confirm("Delete “" ~ media.filename ~ "”?", "The file and its resized copies are removed. This can't be undone.", action=route("admin::media::destroy", media)) }}
                     </div>
                 {% endcall %}
             {%- endif %}

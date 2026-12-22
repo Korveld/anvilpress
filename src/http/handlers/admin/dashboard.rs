@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use crate::http::handlers::admin::{pages, posts};
 use crate::models::{Media, Page, PagePolicy, Post, Role, SiteSettings, Status, User};
+use crate::support::plugins::widgets;
 
 /// How many entries the recent changes table shows...
 const RECENT: usize = 8;
@@ -70,11 +71,12 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<V
         None
     };
 
+    let plugin_cards = widgets::cards(&user).await?;
     let local_time = settings.format_moment(laravel::now().timestamp())?;
 
     Ok(view(
         "admin.dashboard",
-        data! { stats, media, changes, security, local_time, mine_only => own.is_some() },
+        data! { stats, media, changes, security, plugin_cards, local_time, mine_only => own.is_some() },
     ))
 }
 

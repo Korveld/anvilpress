@@ -16,7 +16,7 @@
             <h1>{{ page.title }}</h1>
         </header>
 
-        <div class="content">{{ body }}</div>
+        <div class="content">{{ hook("page.before_content") }}{{ body }}{{ hook("page.after_content") }}</div>
 
         {%- if children %}
             <nav class="subpages" aria-labelledby="subpages-title">

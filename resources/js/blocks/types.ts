@@ -58,6 +58,16 @@ export interface Classic {
     markdown: string;
 }
 
+/** A value of a plugin's field: text, a number or a checkbox, or nothing. */
+export type FieldValue = string | number | boolean | null;
+
+/** A block a plugin renders on the server; its attributes are its fields' values. */
+export interface PluginBlock {
+    plugin: string;
+    name: string;
+    attrs: Record<string, FieldValue>;
+}
+
 export interface BlockData {
     paragraph: Paragraph;
     heading: Heading;
@@ -67,6 +77,7 @@ export interface BlockData {
     separator: Separator;
     image: Image;
     classic: Classic;
+    plugin: PluginBlock;
 }
 
 export type BlockType = keyof BlockData;

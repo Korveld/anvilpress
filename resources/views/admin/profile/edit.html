@@ -38,5 +38,12 @@
                 {{ ui.button("Manage" if profile.two_factor_confirmed_at else "Set up", "secondary", href=route("profile_two_factor::show")) }}
             </div>
         {% endcall %}
+
+        {% call ui.card("API tokens") %}
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <p class="text-sm text-fg-secondary">Let scripts and other sites read and write content as you.</p>
+                {{ ui.button("Manage", "secondary", href=route("api_tokens::index"), attrs={"aria-label": "Manage API tokens"}) }}
+            </div>
+        {% endcall %}
     </div>
 {% endblock %}

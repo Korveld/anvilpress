@@ -5,7 +5,8 @@ use laravel::view::{Html, View};
 
 use crate::http::handlers::home;
 use crate::models::{Post, SiteSettings};
-use crate::support::blocks;
+use crate::support::hooks::catalog::{self, Destination, Kind, Meta, PostAfterContent, PostBeforeContent, Rendering};
+use crate::support::hooks::{self, SLOTS};
 use crate::support::listings::{self, Featured};
 use crate::support::seo;
 use crate::support::themes::{self, Template};
@@ -23,6 +24,7 @@ pub async fn index(request: Request) -> laravel::Result<Response> {
 
     let feed = listings::latest().await?;
     head::merge(Head::new().title(seo::list_title("Latest posts", &feed.pagination)));
+    hooks::head(Template::Home.kind(), None).await?;
     let theme = themes::current().await?;
 
     Ok(theme
@@ -45,10 +47,20 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
         None => None,
     };
 
-    let body = Html::raw(blocks::render(&post.content));
-    let description = post.summary();
+    let rendering = Rendering {
+        destination: Destination::Site,
+        kind: Some(Kind::Post),
+        id: Some(post.id),
+        meta: Meta::new(),
+    };
+    let body = Html::raw(hooks::render_content(&post.content, &rendering).await?);
+    let slots =
+        hooks::content_slots::<PostBeforeContent, PostAfterContent>(async || catalog::entry_of_post(&post).await)
+            .await?;
+    let description = hooks::excerpt(&post).await?;
     let canonical_url = route!(show, &post.slug)?;
     head::merge(post_head(&post, &description, &canonical_url, featured.as_ref()));
+    hooks::head(Template::Single(&post.slug).kind(), Some(post.id)).await?;
 
     let theme = themes::current().await?;
 
@@ -57,7 +69,8 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
             Template::Single(&post.slug),
             data! { post, description, featured, canonical_url },
         )
-        .with_html("body", body))
+        .with_html("body", body)
+        .with_value(SLOTS, slots.into_template_value()))
 }
 
 /// A post is an article to link previews and a `BlogPosting` to search engines...

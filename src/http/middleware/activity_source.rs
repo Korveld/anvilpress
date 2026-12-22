@@ -11,6 +11,7 @@ pub async fn remember_activity_source(request: Request, next: Next) -> laravel::
 
     activity::remember_source(Source {
         user: user.map(|user| (user.id, user.name)),
+        token: None,
         ip: Some(request.ip()),
         user_agent: request
             .header("user-agent")

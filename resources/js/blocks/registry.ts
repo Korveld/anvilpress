@@ -63,6 +63,8 @@ export interface BlockDefinition<Type extends BlockType = BlockType> {
     shortcuts?: TypingShortcut<BlockData[Type]>[];
     /** More words the block menu finds the block by, such as `photo` for an image. */
     keywords?: string[];
+    /** Left out of the block menu: its entries come from elsewhere (plugin blocks, one entry per plugin's block). */
+    hidden?: boolean;
 }
 
 /** One entry of the block menu (`/` and `+`): a variant made from text, or a block that has none. */
@@ -91,8 +93,9 @@ export interface TextAccess<Data> {
 }
 
 const definitions = new Map<BlockType, BlockDefinition>();
+let extraItems: InsertItem[] = [];
 
-/** Adds a block type to the editor; plugins will register theirs the same way. */
+/** Adds a block type to the editor. */
 export function registerBlock<Type extends BlockType>(definition: BlockDefinition<Type>) {
     definitions.set(definition.type, definition as unknown as BlockDefinition);
 }
@@ -103,6 +106,11 @@ export function blockDefinition<Type extends BlockType>(type: Type): BlockDefini
 
 export function blockDefinitions(): BlockDefinition[] {
     return [...definitions.values()];
+}
+
+/** Entries the block menu offers besides the block types': the blocks of the plugins that are on. */
+export function setExtraInsertItems(items: InsertItem[]) {
+    extraItems = items;
 }
 
 /**
@@ -133,7 +141,8 @@ export function typingShortcut(
 
 /** What the block menu offers for `query`: words starting with it first, then words containing it. */
 export function insertItems(query = ''): InsertItem[] {
-    const items = [...definitions.values()].flatMap((definition): InsertItem[] => {
+    const builtIn = [...definitions.values()].filter((definition) => !definition.hidden);
+    const items = builtIn.flatMap((definition): InsertItem[] => {
         const variants = (definition.variants ?? []).filter((variant) => variant.fromText);
         if (variants.length === 0) {
             return [
@@ -155,6 +164,7 @@ export function insertItems(query = ''): InsertItem[] {
             make: () => ({ type: definition.type, data: variant.fromText?.('') }) as Block,
         }));
     });
+    items.push(...extraItems);
 
     const wanted = query.trim().toLowerCase();
     if (wanted === '') return items;

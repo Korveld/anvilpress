@@ -4,7 +4,7 @@ use laravel::view::View;
 
 use crate::models::{Post, Tag};
 use crate::support::themes::{self, Template};
-use crate::support::{listings, seo};
+use crate::support::{hooks, listings, seo};
 
 /// A tag's published posts, at `/tag/{slug}`...
 pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
@@ -16,6 +16,8 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
             .title(seo::list_title(&tag.name, &feed.pagination))
             .description(format!("Posts tagged “{}”.", tag.name)),
     );
+
+    hooks::head("tag", Some(tag.id)).await?;
 
     let theme = themes::current().await?;
 

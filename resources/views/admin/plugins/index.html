@@ -1,0 +1,119 @@
+{% extends "admin.layouts.app" %}
+
+{% block title %}Plugins{% endblock %}
+
+{% block content %}
+    {%- if broken %}
+        <section role="alert" class="rounded-xl border border-danger/30 bg-danger/10 px-5 py-4 text-sm">
+            <h2 class="font-semibold text-danger">{{ broken|length }} {{ "folder isn't a plugin" if broken|length == 1 else "folders aren't plugins" }}</h2>
+            <p class="mt-1 text-fg-secondary">The site skipped them. Fix them and restart the application to see them here.</p>
+            <ul class="mt-3 space-y-1.5">
+                {%- for plugin in broken %}
+                    <li><code class="rounded bg-surface px-1.5 py-0.5 text-xs text-fg">{{ plugin.folder }}</code> <span class="text-fg">{{ plugin.error }}</span></li>
+                {%- endfor %}
+            </ul>
+        </section>
+    {%- endif %}
+
+    {%- if plugins %}
+        <ul class="space-y-4">
+            {%- for plugin in plugins %}
+                <li class="rounded-xl border {{ "border-accent ring-1 ring-accent" if plugin.status == "on" else "border-line" }} bg-surface p-5">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0 space-y-1">
+                            <h2 class="text-base font-semibold text-fg">{{ plugin.name }} <span class="text-sm font-normal text-fg-muted">{{ plugin.version }}</span></h2>
+                            {%- if plugin.description %}<p class="text-sm text-fg-secondary">{{ plugin.description }}</p>{% endif %}
+                        </div>
+                        {%- if plugin.status == "on" %}{{ ui.badge("On", "success") }}
+                        {%- elif plugin.status == "needs_approval" %}{{ ui.badge("Needs your approval", "warning") }}
+                        {%- elif plugin.status == "failed" %}{{ ui.badge("Turned off after failing", "danger") }}
+                        {%- else %}{{ ui.badge("Off") }}{% endif %}
+                    </div>
+
+                    <div class="mt-4 grid gap-4 md:grid-cols-2">
+                        <dl class="grid grid-cols-[auto_1fr] content-start gap-x-3 gap-y-1 text-xs text-fg-secondary">
+                            {%- if plugin.author %}<dt class="text-fg-muted">Author</dt><dd>{{ plugin.author }}</dd>{% endif %}
+                            {%- if plugin.license %}<dt class="text-fg-muted">License</dt><dd>{{ plugin.license }}</dd>{% endif %}
+                            {%- if plugin.homepage %}<dt class="text-fg-muted">Website</dt><dd><a href="{{ plugin.homepage }}" rel="noopener noreferrer" class="text-accent-fg hover:underline">{{ plugin.homepage }}</a></dd>{% endif %}
+                            <dt class="text-fg-muted">Folder</dt><dd><code>{{ plugin.slug }}</code></dd>
+                            <dt class="text-fg-muted">Plugin API</dt><dd>{{ plugin.api }}</dd>
+                            <dt class="text-fg-muted">Hooks</dt><dd>{% for hook in plugin.hooks %}<code>{{ hook }}</code>{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</dd>
+                            {%- if plugin.blocks %}<dt class="text-fg-muted">Blocks</dt><dd>{{ plugin.blocks|join(", ") }}</dd>{% endif %}
+                            {%- if plugin.shortcodes %}<dt class="text-fg-muted">Shortcodes</dt><dd>{% for shortcode in plugin.shortcodes %}<code>[{{ shortcode }}]</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+                            {%- if plugin.pages %}<dt class="text-fg-muted">Admin pages</dt><dd>{{ plugin.pages|join(", ") }}</dd>{% endif %}
+                            {%- if plugin.panels %}<dt class="text-fg-muted">Editor panels</dt><dd>{{ plugin.panels|join(", ") }}</dd>{% endif %}
+                            {%- if plugin.cards %}<dt class="text-fg-muted">Dashboard cards</dt><dd>{{ plugin.cards|join(", ") }}</dd>{% endif %}
+                            {%- if plugin.columns %}<dt class="text-fg-muted">List columns</dt><dd>{{ plugin.columns|join(", ") }}</dd>{% endif %}
+                        </dl>
+                        <div class="text-sm">
+                            <h3 class="text-xs font-medium text-fg-muted">May</h3>
+                            <ul class="mt-1 space-y-0.5 text-fg-secondary">
+                                <li>Read its settings and write to the log</li>
+                                {%- for permission in plugin.permissions %}
+                                    <li>{{ permission[1] }}{% if permission[0] in plugin.new_permissions %} {{ ui.badge("New", "warning") }}{% endif %}</li>
+                                {%- endfor %}
+                                {%- if plugin.hears_of_drafts %}
+                                    <li>Work on the text of posts and pages as they're written, drafts included</li>
+                                {%- endif %}
+                            </ul>
+                        </div>
+                    </div>
+
+                    {%- if plugin.status == "needs_approval" %}
+                        <div class="mt-4">{{ ui.alert("This plugin was updated and asks for new permissions. It stays off until you turn it on again with them.", "warning") }}</div>
+                    {%- endif %}
+                    {%- if plugin.last_error %}
+                        <div class="mt-4 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm">
+                            <p class="font-medium text-danger">{{ "It was turned off after failing too often." if plugin.status == "failed" else "Its last call failed." }}{% if plugin.failed_at %} {{ plugin.failed_at|date(site.date_format ~ " " ~ site.time_format, tz=site.timezone) }}{% endif %}</p>
+                            <p class="mt-1 break-words font-mono text-xs text-fg">{{ plugin.last_error }}</p>
+                        </div>
+                    {%- endif %}
+
+                    <div class="mt-4 flex flex-wrap items-center gap-2">
+                        {%- if plugin.status == "on" %}
+                            {{ ui.confirm("Turn off " ~ plugin.name ~ "?", "The site stops using it at once. Its settings and data stay.", action=route("plugin_activations::destroy", plugin.slug), trigger="Turn off", confirm_label="Turn off") }}
+                        {%- else %}
+                            <div x-data="confirmDialog">
+                                {{ ui.button("Turn on", "primary", attrs={"x-on:click": "open()", "aria-label": "Turn on " ~ plugin.name}) }}
+                                <dialog x-ref="dialog" aria-labelledby="enable-{{ plugin.slug }}" class="m-auto w-full max-w-md rounded-lg border border-line bg-surface p-0 text-fg shadow-xl">
+                                    <form method="POST" action="{{ route("plugin_activations::store", plugin.slug) }}" class="space-y-4 p-6">
+                                        {{ csrf_field() }}
+                                        {%- for permission in plugin.permissions %}
+                                            <input type="hidden" name="permissions[]" value="{{ permission[0] }}">
+                                        {%- endfor %}
+                                        <h2 id="enable-{{ plugin.slug }}" class="text-base font-semibold">Turn on {{ plugin.name }}?</h2>
+                                        {%- if plugin.permissions %}
+                                            <p class="text-sm text-fg-secondary">Besides its settings and the log, it will be able to:</p>
+                                            <ul class="list-disc space-y-1 pl-5 text-sm text-fg">
+                                                {%- for permission in plugin.permissions %}<li>{{ permission[1] }}</li>{% endfor %}
+                                            </ul>
+                                        {%- else %}
+                                            <p class="text-sm text-fg-secondary">It asks for nothing beyond its settings and the log.</p>
+                                        {%- endif %}
+                                        {%- if plugin.hears_of_drafts %}
+                                            <p class="text-sm text-fg-secondary">It also works on the text of posts and pages as they're written, so it sees drafts.</p>
+                                        {%- endif %}
+                                        {%- if "site:scripts" in plugin.permissions|map(attribute=0) %}
+                                            {{ ui.alert("Its scripts on the site aren't in a sandbox. When someone signed in opens one, those scripts can do in the admin whatever that person can. Turn it on only if you trust its author.", "warning") }}
+                                        {%- endif %}
+                                        <div class="flex justify-end gap-2">
+                                            {{ ui.button("Cancel", "secondary", attrs={"x-on:click": "close()"}) }}
+                                            {{ ui.button("Turn on", "primary", attrs={"type": "submit"}) }}
+                                        </div>
+                                    </form>
+                                </dialog>
+                            </div>
+                        {%- endif %}
+                        {%- if plugin.has_settings %}
+                            {{ ui.button("Settings", "secondary", href=route("plugin_settings::edit", plugin.slug), attrs={"aria-label": plugin.name ~ " settings"}) }}
+                        {%- endif %}
+                    </div>
+                </li>
+            {%- endfor %}
+        </ul>
+    {%- else %}
+        <div class="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
+            <p class="text-sm text-fg-secondary">No plugin is installed. Put a plugin's folder in <code>plugins/</code> and restart the application.</p>
+        </div>
+    {%- endif %}
+{% endblock %}

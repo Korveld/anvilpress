@@ -1,10 +1,18 @@
 [package]
 name = "anvilpress"
-version = "0.0.6"
+version = "0.0.7"
 edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
 publish = false
+
+# The plugin API's types and the plugin SDK are crates of their own, under MIT OR Apache-2.0, so plugins can use them
+# whatever their license (`LICENSE-EXCEPTION.md`). The example plugins and the tests' fixture plugins, which are built for
+# WebAssembly, are workspaces of their own.
+[workspace]
+members = ["crates/*"]
+exclude = ["examples/plugins", "tests/fixtures/plugins"]
+default-members = ["."]
 
 # Keep `app` as the library name when renaming the package.
 [lib]
@@ -12,7 +20,10 @@ name = "app"
 
 [dependencies]
 ammonia = "4.2.6"
+anvilpress-plugin-api = { path = "crates/anvilpress-plugin-api" }
 constant_time_eq = "0.4"
+extism = { version = "1.42", default-features = false, features = ["wasmtime-default-features"] }
+hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 laravel-rust = { version = "0.4", features = ["database-postgres", "redis", "sqs"] }
 mimalloc = "0.1"
@@ -22,8 +33,9 @@ qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 roxmltree = "0.21.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "rt"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 toml = "1.2.3"
 totp-rs = { version = "6", features = ["otpauth", "gen_secret"] }
 tracing = "0.1"

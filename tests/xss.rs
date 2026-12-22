@@ -241,7 +241,9 @@ async fn a_search_for_markup_is_shown_as_text(app: Application) {
 }
 
 /// Trusted HTML is rare and reviewed: `|safe` only on the icons' fixed SVG paths, `Html::raw` only on what
-/// `blocks::render` cleaned and the QR code's SVG, and never `tojson`, which doesn't escape quotes in an attribute...
+/// `blocks::render` cleaned (directly or through the `content.render` hook, which cleans what handlers return) and
+/// the QR code's SVG, `from_safe_string` only on hook output `support::hooks` cleaned, and never `tojson`, which
+/// doesn't escape quotes in an attribute...
 #[laravel::test]
 async fn trusted_html_stays_in_its_known_places() {
     let mut files = Vec::new();
@@ -265,11 +267,19 @@ async fn trusted_html_stays_in_its_known_places() {
     for source in sources {
         let code = std::fs::read_to_string(&source).unwrap();
         let name = source.display().to_string();
+        if code.contains("from_safe_string(") {
+            assert!(
+                name.ends_with("support/hooks/mod.rs"),
+                "{name} marks a template value as safe"
+            );
+        }
         for (at, _) in code.match_indices("Html::raw(") {
             let argument = &code[at + "Html::raw(".len()..];
             assert!(
-                argument.starts_with("blocks::render(") || name.ends_with("admin/profile_two_factor.rs"),
-                "{name} trusts HTML that isn't from blocks::render: {}",
+                argument.starts_with("blocks::render(")
+                    || argument.starts_with("hooks::render_content(")
+                    || name.ends_with("admin/profile_two_factor.rs"),
+                "{name} trusts HTML that isn't from blocks::render or hooks::render_content: {}",
                 argument.lines().next().unwrap_or_default(),
             );
         }

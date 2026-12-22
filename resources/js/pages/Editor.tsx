@@ -7,13 +7,18 @@ import { BlockEditor } from '@/blocks/BlockEditor';
 import { documentText } from '@/blocks/document';
 import { MediaContext } from '@/blocks/media';
 import type { ChosenImage } from '@/blocks/media';
+import { PluginBlocksContext, registerPluginBlocks } from '@/blocks/plugins';
+import type { PluginBlocks } from '@/blocks/plugins';
 import type { Document as BlockDocument } from '@/blocks/types';
 import { VERSION } from '@/blocks/types';
 import { Logo } from '@/components/Logo';
 import { MediaPicker } from '@/components/MediaPicker';
 import type { FileEntry } from '@/components/MediaPicker';
+import { PluginFieldInput } from '@/components/PluginFieldInput';
 import { Badge, Button, FieldError, NativeForm, StatusBadge, controlClasses } from '@/components/ui';
 import type { Status } from '@/components/ui';
+import { panelValues, setPanelValue } from '@/plugins/panels';
+import type { PanelValues, PluginPanel } from '@/plugins/panels';
 
 interface Term {
     id: number;
@@ -71,6 +76,8 @@ interface Props {
     tags?: Term[];
     parents?: ParentOption[];
     urls: Urls;
+    plugin_blocks: PluginBlocks;
+    plugin_panels: PluginPanel[];
     trash_days: number;
     status?: string | null;
     error?: string | null;
@@ -102,10 +109,14 @@ function EntryEditor({
     tags = [],
     parents = [],
     urls,
+    plugin_blocks,
+    plugin_panels,
     trash_days,
     status,
     error,
 }: Props) {
+    registerPluginBlocks(plugin_blocks);
+    const pluginBlocks = useMemo(() => ({ ...plugin_blocks, previewUrl: urls.preview }), [plugin_blocks, urls.preview]);
     const form = useForm<FormData>({
         title: post?.title ?? '',
         slug: post?.slug ?? '',
@@ -116,6 +127,7 @@ function EntryEditor({
         new_tags: '',
         featured_media_id: post?.featured_media?.id ?? null,
         parent_id: post?.parent_id ?? null,
+        meta: panelValues(plugin_panels),
     });
     const [mode, setMode] = useState<Mode>('write');
     const [picker, setPicker] = useState<'featured' | 'block' | 'file' | null>(null);
@@ -128,12 +140,12 @@ function EntryEditor({
     // Cmd+S right after a keystroke can come first.
     const latestContent = useRef(form.data.content);
 
-    form.transform(({ title, slug, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id }) => {
+    form.transform(({ title, slug, excerpt, category_ids, tag_ids, new_tags, featured_media_id, parent_id, meta }) => {
         const content = latestContent.current;
 
         return kind === 'post'
-            ? { title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id }
-            : { title, slug, content, parent_id };
+            ? { title, slug, content, excerpt, category_ids, tag_ids, new_tags, featured_media_id, meta }
+            : { title, slug, content, parent_id, meta };
     });
 
     /** A block asking for a file (an image, or any file to link to): the picker answers, closing it answers nothing. */
@@ -178,70 +190,73 @@ function EntryEditor({
 
     return (
         <MediaContext.Provider value={media}>
-            <Head title={post ? `Edit: ${post.title}` : `New ${noun.one}`} />
+            <PluginBlocksContext.Provider value={pluginBlocks}>
+                <Head title={post ? `Edit: ${post.title}` : `New ${noun.one}`} />
 
-            <form onSubmit={save} className="flex h-screen flex-col">
-                <TopBar
-                    kind={kind}
-                    post={post}
-                    form={form}
-                    mode={mode}
-                    setMode={setMode}
-                    urls={urls}
-                    trashed={trashed}
+                <form onSubmit={save} className="flex h-screen flex-col">
+                    <TopBar
+                        kind={kind}
+                        post={post}
+                        form={form}
+                        mode={mode}
+                        setMode={setMode}
+                        urls={urls}
+                        trashed={trashed}
+                    />
+                    <Flash status={status} error={error} />
+
+                    <div className="flex min-h-0 flex-1">
+                        <main className="min-w-0 flex-1 overflow-y-auto bg-canvas px-4 py-8 sm:px-8">
+                            {trashed && post && <TrashedBanner kind={kind} post={post} urls={urls} days={trash_days} />}
+                            <fieldset disabled={trashed} className={trashed ? 'opacity-60' : ''}>
+                                <Document
+                                    kind={kind}
+                                    post={post}
+                                    author={author}
+                                    form={form}
+                                    mode={mode}
+                                    previewUrl={urls.preview}
+                                    latestContent={latestContent}
+                                    conversionUrl={urls.block_conversions}
+                                />
+                            </fieldset>
+                        </main>
+
+                        <aside className="hidden w-80 shrink-0 overflow-y-auto border-l border-line bg-surface lg:block">
+                            <fieldset disabled={trashed} className="contents">
+                                <DocumentPanel
+                                    kind={kind}
+                                    post={post}
+                                    form={form}
+                                    categories={categories}
+                                    tags={tags}
+                                    parents={parents}
+                                    panels={plugin_panels}
+                                    urls={urls}
+                                    trashed={trashed}
+                                    featured={featured}
+                                    onChooseFeatured={() => setPicker('featured')}
+                                    onRemoveFeatured={() => chooseFeatured(null)}
+                                />
+                            </fieldset>
+                        </aside>
+                    </div>
+                </form>
+
+                <MediaPicker
+                    url={urls.media_library}
+                    open={picker !== null}
+                    title={pickerTitles[picker ?? 'block'].title}
+                    confirmLabel={pickerTitles[picker ?? 'block'].confirm}
+                    imagesOnly={picker !== 'file'}
+                    askAlt={picker === 'block'}
+                    onChoose={(file, alt) => {
+                        if (picker === 'featured') chooseFeatured(file);
+                        else closePicker({ file, alt });
+                    }}
+                    onClose={() => closePicker()}
                 />
-                <Flash status={status} error={error} />
-
-                <div className="flex min-h-0 flex-1">
-                    <main className="min-w-0 flex-1 overflow-y-auto bg-canvas px-4 py-8 sm:px-8">
-                        {trashed && post && <TrashedBanner kind={kind} post={post} urls={urls} days={trash_days} />}
-                        <fieldset disabled={trashed} className={trashed ? 'opacity-60' : ''}>
-                            <Document
-                                kind={kind}
-                                post={post}
-                                author={author}
-                                form={form}
-                                mode={mode}
-                                previewUrl={urls.preview}
-                                latestContent={latestContent}
-                                conversionUrl={urls.block_conversions}
-                            />
-                        </fieldset>
-                    </main>
-
-                    <aside className="hidden w-80 shrink-0 overflow-y-auto border-l border-line bg-surface lg:block">
-                        <fieldset disabled={trashed} className="contents">
-                            <DocumentPanel
-                                kind={kind}
-                                post={post}
-                                form={form}
-                                categories={categories}
-                                tags={tags}
-                                parents={parents}
-                                urls={urls}
-                                trashed={trashed}
-                                featured={featured}
-                                onChooseFeatured={() => setPicker('featured')}
-                                onRemoveFeatured={() => chooseFeatured(null)}
-                            />
-                        </fieldset>
-                    </aside>
-                </div>
-            </form>
-
-            <MediaPicker
-                url={urls.media_library}
-                open={picker !== null}
-                title={pickerTitles[picker ?? 'block'].title}
-                confirmLabel={pickerTitles[picker ?? 'block'].confirm}
-                imagesOnly={picker !== 'file'}
-                askAlt={picker === 'block'}
-                onChoose={(file, alt) => {
-                    if (picker === 'featured') chooseFeatured(file);
-                    else closePicker({ file, alt });
-                }}
-                onClose={() => closePicker()}
-            />
+            </PluginBlocksContext.Provider>
         </MediaContext.Provider>
     );
 }
@@ -256,6 +271,7 @@ interface FormData {
     new_tags: string;
     featured_media_id: number | null;
     parent_id: number | null;
+    meta: PanelValues;
 }
 
 type Form = ReturnType<typeof useForm<FormData>>;
@@ -502,6 +518,7 @@ function DocumentPanel({
     categories,
     tags,
     parents,
+    panels,
     urls,
     trashed,
     featured,
@@ -514,6 +531,7 @@ function DocumentPanel({
     categories: Term[];
     tags: Term[];
     parents: ParentOption[];
+    panels: PluginPanel[];
     urls: Urls;
     trashed: boolean;
     featured: FileEntry | null;
@@ -626,6 +644,10 @@ function DocumentPanel({
                 </Section>
             )}
 
+            {panels.map((panel) => (
+                <PanelSection key={`${panel.plugin}/${panel.name}`} panel={panel} form={form} />
+            ))}
+
             {post && urls.trash && !trashed && (
                 <Section>
                     <NativeForm action={urls.trash} method="DELETE">
@@ -640,6 +662,31 @@ function DocumentPanel({
                 </Section>
             )}
         </div>
+    );
+}
+
+/** A plugin's panel: its fields, saved with the post. The server checks them, and an error names its field. */
+function PanelSection({ panel, form }: { panel: PluginPanel; form: Form }) {
+    const errors = form.errors as Record<string, string | undefined>;
+
+    return (
+        <Section title={panel.title}>
+            <p className="-mt-2 mb-3 text-xs text-fg-muted">{panel.plugin_name}</p>
+            {panel.description && <p className="mb-3 text-sm text-fg-secondary">{panel.description}</p>}
+            <div className="space-y-4">
+                {panel.fields.map((field) => (
+                    <PluginFieldInput
+                        key={field.key}
+                        field={field}
+                        value={form.data.meta[panel.plugin]?.[field.key]}
+                        error={errors[`meta.${panel.plugin}.${field.key}`]}
+                        onChange={(value) =>
+                            form.setData('meta', setPanelValue(form.data.meta, panel.plugin, field.key, value))
+                        }
+                    />
+                ))}
+            </div>
+        </Section>
     );
 }
 

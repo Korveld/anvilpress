@@ -1,10 +1,11 @@
 {% extends "admin.layouts.app" %}
+{% import "admin.plugins.parts" as parts %}
 
 {% block title %}{{ "Trash" if filters.trashed else "Pages" }}{% endblock %}
 
 {% block breadcrumbs %}
     {%- if filters.trashed %}
-        <a href="{{ route("pages::index") }}" class="hover:text-fg">Pages</a>
+        <a href="{{ route("admin::pages::index") }}" class="hover:text-fg">Pages</a>
         <span class="mx-1.5 text-fg-muted">/</span>
         <span class="text-fg" aria-current="page">Trash</span>
     {%- else %}
@@ -12,11 +13,11 @@
     {%- endif %}
 {% endblock %}
 
-{% block actions %}{{ ui.button("New page", href=route("pages::create")) }}{% endblock %}
+{% block actions %}{{ ui.button("New page", href=route("admin::pages::create")) }}{% endblock %}
 
 {% block content %}
-    <form method="GET" action="{{ route("pages::index") }}" role="search"
-          hx-get="{{ route("pages::index") }}"
+    <form method="GET" action="{{ route("admin::pages::index") }}" role="search"
+          hx-get="{{ route("admin::pages::index") }}"
           hx-target="#results"
           hx-push-url="true"
           hx-trigger="change, input changed delay:300ms from:find input[type=search]"
@@ -30,21 +31,22 @@
     <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
         {%- if filters.trashed %}
             <p class="text-fg-secondary">Pages in the trash are deleted for good after {{ trash_days }} days. Open one to restore it.</p>
-            <a href="{{ route("pages::index") }}" class="font-medium text-accent-fg hover:underline">Back to pages</a>
+            <a href="{{ route("admin::pages::index") }}" class="font-medium text-accent-fg hover:underline">Back to pages</a>
         {%- else %}
             <p class="text-fg-secondary">Subpages sit under their parent; a page's address is the path of slugs.</p>
-            <a href="{{ route("pages::index") }}?trashed=true" class="inline-flex items-center gap-1.5 text-fg-secondary hover:text-fg">{{ icon("trash-2") }}Trash ({{ trash_count }})</a>
+            <a href="{{ route("admin::pages::index") }}?trashed=true" class="inline-flex items-center gap-1.5 text-fg-secondary hover:text-fg">{{ icon("trash-2") }}Trash ({{ trash_count }})</a>
         {%- endif %}
     </div>
 
     <div id="results" class="space-y-4">
         {%- block results %}
             {%- if rows %}
-                {% call ui.table(["Title", "Author", "Status", "Deleted" if filters.trashed else "Updated"]) %}
+                {{ parts.failed_columns(columns) }}
+                {% call ui.table(["Title", "Author", "Status"] + columns|map(attribute="title")|list + ["Deleted" if filters.trashed else "Updated"]) %}
                     {%- for row in rows %}
                         <tr class="hover:bg-elevated/50">
                             <td class="px-4 py-3.5">
-                                <a href="{{ route("pages::edit", row.page) }}" class="font-medium text-accent-fg hover:underline">
+                                <a href="{{ route("admin::pages::edit", row.page) }}" class="font-medium text-accent-fg hover:underline">
                                     {%- if row.depth %}<span class="text-fg-muted" aria-hidden="true">{% for _ in range(row.depth) %}— {% endfor %}</span>{% endif -%}
                                     {{ row.page.title }}
                                 </a>
@@ -56,6 +58,8 @@
                             </td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ row.page.author.name }}</td>
                             <td class="px-4 py-3.5">{{ ui.status_badge(row.page.status) }}</td>
+                            {%- set position = loop.index0 %}
+                            {%- for column in columns %}<td class="px-4 py-3.5 text-fg-secondary">{{ parts.value(column.cells[position]) }}</td>{% endfor %}
                             {%- set moment = row.page.deleted_at if filters.trashed else row.page.updated_at %}
                             <td class="px-4 py-3.5 text-fg-secondary"><time datetime="{{ moment }}">{{ moment|for_humans }}</time></td>
                         </tr>

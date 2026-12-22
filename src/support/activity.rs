@@ -3,7 +3,7 @@
 //! dispatch no events (settings, menu items, a post's terms, scheduled publishing) call `record` themselves.
 //!
 //! An entry's author comes from the request: the `remember_activity_source` middleware puts the signed-in user, the IP and the user
-//! agent into the request's context. Code that runs outside a request (the scheduler, console commands) has none, and
+//! agent into the request's context, and `remember_api_source` adds the token a request to the API came with. Code that runs outside a request (the scheduler, console commands) has none, and
 //! its entries belong to the system.
 
 use std::collections::BTreeSet;
@@ -15,7 +15,7 @@ use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::models::{Activity, Category, Media, MediaFolder, Menu, Page, Post, Tag, User};
+use crate::models::{Activity, ApiToken, Category, Media, MediaFolder, Menu, Page, Post, Tag, User};
 
 /// How long entries are kept; the scheduler deletes older ones daily...
 pub const KEEP_DAYS: i64 = 90;
@@ -27,6 +27,9 @@ const MAX_TEXT: usize = 255;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Source {
     pub user: Option<(u64, String)>,
+    /// The name of the API token the user came with, if any...
+    #[serde(default)]
+    pub token: Option<String>,
     pub ip: Option<IpAddr>,
     pub user_agent: Option<String>,
 }
@@ -91,6 +94,12 @@ impl From<&Menu> for Subject {
     }
 }
 
+impl From<&ApiToken> for Subject {
+    fn from(token: &ApiToken) -> Self {
+        Self::new("api_token", token.id, &token.name)
+    }
+}
+
 impl From<&User> for Subject {
     fn from(user: &User) -> Self {
         Self::new("user", user.id, &user.name)
@@ -137,10 +146,9 @@ pub async fn record_changes(action: &str, subject: Subject, fields: &[&str]) -> 
         let mut merged: BTreeSet<String> = fields_of(&entry.details);
         merged.extend(fields.iter().map(|field| (*field).to_owned()));
 
-        update!(entry {
-            details: json!({ "fields": merged })
-        })
-        .await?;
+        let mut details = entry.details.clone();
+        details["fields"] = json!(merged);
+        update!(entry { details: details }).await?;
 
         return Ok(());
     }
@@ -173,10 +181,14 @@ async fn write(source: Source, action: &str, subject: Option<Subject>, details: 
 
 async fn insert(source: Source, action: &str, subject: Option<Subject>, details: Value) -> laravel::Result<Activity> {
     let (user_id, user_name) = source.user.unzip();
-    let details = match details {
-        Value::Object(map) => Value::Object(map),
-        _ => Value::Object(Map::new()),
+    let mut details = match details {
+        Value::Object(map) => map,
+        _ => Map::new(),
     };
+    if let Some(token) = source.token {
+        details.insert("token".to_owned(), token.into());
+    }
+    let details = Value::Object(details);
 
     create!(Activity {
         user_id: user_id,

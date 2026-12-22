@@ -5,7 +5,7 @@
 {% block content %}
     <div class="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
         {% call ui.card("Add menu") %}
-            <form method="POST" action="{{ route("menus::store") }}" class="space-y-4">
+            <form method="POST" action="{{ route("admin::menus::store") }}" class="space-y-4">
                 {{ csrf_field() }}
                 {{ ui.input("name", "Name", hint="For you, such as “Header” or “Footer links”. Visitors don't see it.", attrs={"required": true, "maxlength": 100}) }}
                 {{ ui.button("Add menu", attrs={"type": "submit"}) }}
@@ -18,7 +18,7 @@
                     {%- for row in menus %}
                         <tr class="hover:bg-elevated/50">
                             <td class="px-4 py-3.5">
-                                <a href="{{ route("menus::edit", row.menu) }}" class="font-medium text-accent-fg hover:underline">{{ row.menu.name }}</a>
+                                <a href="{{ route("admin::menus::edit", row.menu) }}" class="font-medium text-accent-fg hover:underline">{{ row.menu.name }}</a>
                             </td>
                             <td class="px-4 py-3.5 text-fg-secondary">
                                 {%- if row.location %}{{ row.location }}{% elif row.menu.location %}<span class="text-fg-muted">Not in the active theme</span>{% else %}<span class="text-fg-muted">Nowhere yet</span>{% endif -%}

@@ -6,7 +6,8 @@ use laravel::session::StartSession;
 
 use crate::http::handlers::admin::{categories, menus, pages, posts, tags, users};
 use crate::http::handlers::{
-    admin, blog, category_archives, feeds, home, robots, search, site_pages, sitemaps, tag_archives, theme_assets,
+    admin, blog, category_archives, feeds, home, plugin_assets, plugin_ui, robots, search, site_pages, sitemaps,
+    tag_archives, theme_assets,
 };
 use crate::http::middleware::{
     canonical_page, remember_activity_source, serve_cached_pages, share_admin_context, share_site_settings,
@@ -37,6 +38,14 @@ pub fn routes(route: &mut Router) {
         .get("/themes/{theme}/{*path}", theme_assets::show)
         .without_middleware::<StartSession>()
         .without_middleware::<PreventRequestForgery>();
+    route
+        .get("/plugins/{plugin}/{*path}", plugin_assets::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
+        .get("/plugin-ui/{plugin}/{*path}", plugin_ui::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
 
     route
         .prefix("/admin")
@@ -63,6 +72,9 @@ pub fn routes(route: &mut Router) {
                     admin::two_factor_confirmations::store,
                 );
                 route.post("/profile/two-factor/recovery-codes", admin::recovery_codes::store);
+                route.get("/profile/api-tokens", admin::api_tokens::index);
+                route.post("/profile/api-tokens", admin::api_tokens::store);
+                route.delete("/api-tokens/{api_token}", admin::api_tokens::destroy);
                 route.get("/settings", admin::settings::edit);
                 route.put("/settings", admin::settings::update);
                 route.get("/settings/reading", admin::reading_settings::edit);
@@ -70,6 +82,16 @@ pub fn routes(route: &mut Router) {
                 route.delete("/cached-pages", admin::cached_pages::destroy);
                 route.get("/activity", admin::activity::index);
                 route.get("/styleguide", admin::styleguide::show);
+                route.get("/plugins", admin::plugins::index);
+                route.post("/plugins/{plugin}/activation", admin::plugin_activations::store);
+                route.delete("/plugins/{plugin}/activation", admin::plugin_activations::destroy);
+                route.get("/plugins/{plugin}/settings", admin::plugin_settings::edit);
+                route.put("/plugins/{plugin}/settings", admin::plugin_settings::update);
+                route.get("/p/{plugin}/{plugin_page}", admin::plugin_pages::show);
+                route.post(
+                    "/p/{plugin}/{plugin_page}/{plugin_action}",
+                    admin::plugin_page_actions::store,
+                );
                 route.get("/themes", admin::themes::index);
                 route.post("/themes/{theme}/activation", admin::theme_activations::store);
                 route.get("/themes/{theme}/screenshot", admin::theme_screenshots::show);

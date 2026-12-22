@@ -3,6 +3,7 @@ import htmx from 'htmx.org';
 
 import { releaseReloadStreamsOnPageHide } from './dev-reload';
 import { menuEditor } from './menus/editor';
+import { pluginFrame } from './plugins/frame';
 
 // The admin's Content Security Policy allows no eval and no inline styles without the nonce: nothing here relies on
 // hx-on or js: expressions, and the admin has no htmx indicators to style...
@@ -104,6 +105,7 @@ Alpine.data('uploader', () => ({
 }));
 
 Alpine.data('menuEditor', menuEditor);
+Alpine.data('pluginFrame', pluginFrame);
 
 document.addEventListener('htmx:configRequest', (event) => {
     const token = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content;

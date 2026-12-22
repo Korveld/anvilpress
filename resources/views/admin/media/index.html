@@ -4,13 +4,13 @@
 
 {% block breadcrumbs %}
     {%- if breadcrumbs %}
-        <a href="{{ route("media::index") }}" class="hover:text-fg">Media</a>
+        <a href="{{ route("admin::media::index") }}" class="hover:text-fg">Media</a>
         {%- for crumb in breadcrumbs %}
             <span class="mx-1.5 text-fg-muted">/</span>
             {%- if loop.last %}
                 <span class="text-fg" aria-current="page">{{ crumb.name }}</span>
             {%- else %}
-                <a href="{{ route("media::index") }}?folder={{ crumb.id }}" class="hover:text-fg">{{ crumb.name }}</a>
+                <a href="{{ route("admin::media::index") }}?folder={{ crumb.id }}" class="hover:text-fg">{{ crumb.name }}</a>
             {%- endif %}
         {%- endfor %}
     {%- else %}
@@ -19,7 +19,7 @@
 {% endblock %}
 
 {% block actions %}
-    <form method="POST" action="{{ route("media::store") }}" enctype="multipart/form-data" x-data>
+    <form method="POST" action="{{ route("admin::media::store") }}" enctype="multipart/form-data" x-data>
         {{ csrf_field() }}
         {%- if folder %}<input type="hidden" name="folder_id" value="{{ folder.id }}">{% endif %}
         <label class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-md bg-accent px-3.5 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus-within:ring-2 focus-within:ring-accent/30">
@@ -38,7 +38,7 @@
          x-on:drop.prevent="drop($event)"
          class="relative space-y-6">
         {# The header's form uploads on click; this one takes files dropped on the library. #}
-        <form method="POST" action="{{ route("media::store") }}" enctype="multipart/form-data" x-ref="form" class="hidden">
+        <form method="POST" action="{{ route("admin::media::store") }}" enctype="multipart/form-data" x-ref="form" class="hidden">
             {{ csrf_field() }}
             {%- if folder %}<input type="hidden" name="folder_id" value="{{ folder.id }}">{% endif %}
             <input type="file" name="files[]" multiple x-ref="input">
@@ -55,8 +55,8 @@
         {%- endfor %}
 
         <div class="flex flex-wrap items-end justify-between gap-4">
-            <form method="GET" action="{{ route("media::index") }}" role="search"
-                  hx-get="{{ route("media::index") }}"
+            <form method="GET" action="{{ route("admin::media::index") }}" role="search"
+                  hx-get="{{ route("admin::media::index") }}"
                   hx-target="#results"
                   hx-push-url="true"
                   hx-trigger="input changed delay:300ms from:find input[type=search]"
@@ -112,7 +112,7 @@
             <ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
                 {%- for child in folders %}
                     <li>
-                        <a href="{{ route("media::index") }}?folder={{ child.id }}"
+                        <a href="{{ route("admin::media::index") }}?folder={{ child.id }}"
                            class="flex items-center gap-2.5 rounded-lg border border-line bg-surface px-3.5 py-3 text-sm font-medium text-fg hover:border-line-strong hover:bg-elevated">
                             <span class="text-accent-fg">{{ icon("folder") }}</span>
                             <span class="truncate">{{ child.name }}</span>
@@ -128,7 +128,7 @@
                     <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
                         {%- for tile in files.data %}
                             <li>
-                                <a href="{{ route("media::show", tile.media) }}" class="group block overflow-hidden rounded-lg border border-line bg-surface hover:border-line-strong">
+                                <a href="{{ route("admin::media::show", tile.media) }}" class="group block overflow-hidden rounded-lg border border-line bg-surface hover:border-line-strong">
                                     <span class="flex aspect-square items-center justify-center bg-canvas">
                                         {%- if tile.media.mime_type is startingwith("image/") %}
                                             <img src="{{ tile.thumb_url }}" alt="" loading="lazy" class="size-full object-cover">

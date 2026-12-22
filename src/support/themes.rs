@@ -118,6 +118,20 @@ impl Template<'_> {
         names.push("index".to_owned());
         names
     }
+
+    /// The kind of page without its slug, as the `head` hook tells plugins...
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::FrontPage(_) => "front-page",
+            Self::Home => "home",
+            Self::Single(_) => "single",
+            Self::Page(_) => "page",
+            Self::Category(_) => "category",
+            Self::Tag(_) => "tag",
+            Self::Search => "search",
+            Self::NotFound => "404",
+        }
+    }
 }
 
 impl Theme {

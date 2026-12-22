@@ -1,0 +1,104 @@
+{# Parts of what plugins describe (`support::plugins::pages`), shared by their pages, their dashboard cards and their
+   list columns. Everything in them is text; their addresses were checked when the plugin answered. #}
+{% import "admin.components.ui" as ui %}
+
+{% macro button(button) -%}
+    {%- if button.href -%}
+        {{ ui.button(button.label, button.variant, href=button.href) }}
+    {%- elif button.confirm -%}
+        {% call ui.confirm(button.confirm.title, button.confirm.message, action=button.url, trigger=button.label, confirm_label=button.label, method="POST", variant=button.variant) %}
+            {%- for input in button.hidden %}<input type="hidden" name="{{ input[0] }}" value="{{ input[1] }}">{% endfor %}
+        {% endcall %}
+    {%- else -%}
+        <form method="POST" action="{{ button.url }}">
+            {{ csrf_field() }}
+            {%- for input in button.hidden %}<input type="hidden" name="{{ input[0] }}" value="{{ input[1] }}">{% endfor %}
+            {{ ui.button(button.label, button.variant, attrs={"type": "submit"}) }}
+        </form>
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro buttons(part) -%}
+    <div class="flex flex-wrap items-center gap-3">{% for item in part.items %}{{ button(item) }}{% endfor %}</div>
+{%- endmacro %}
+
+{# What a cell shows: text, a link or a badge; nothing without a cell. #}
+{% macro value(cell) -%}
+    {%- if not cell -%}
+    {%- elif cell.href -%}
+        <a href="{{ cell.href }}" class="font-medium text-accent-fg hover:underline">{{ cell.text }}</a>
+    {%- elif cell.badge -%}
+        {{ ui.badge(cell.text, cell.badge) }}
+    {%- else -%}
+        {{ cell.text }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro table(part) -%}
+    {%- if part.rows %}
+        {% call ui.table(part.columns) %}
+            {%- for row in part.rows %}
+                <tr class="hover:bg-elevated/50">
+                    {%- for cell in row %}
+                        {%- if cell.buttons %}
+                            <td class="px-4 py-1.5"><div class="flex flex-wrap justify-end gap-2">{% for item in cell.buttons %}{{ button(item) }}{% endfor %}</div></td>
+                        {%- else %}
+                            <td class="px-4 py-3.5 text-fg">{{ value(cell) }}</td>
+                        {%- endif %}
+                    {%- endfor %}
+                </tr>
+            {%- endfor %}
+        {% endcall %}
+    {%- else %}
+        <div class="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
+            <p class="text-sm text-fg-secondary">{{ part.empty or "Nothing here yet." }}</p>
+        </div>
+    {%- endif %}
+{%- endmacro %}
+
+{# A plugin's card on the dashboard. #}
+{% macro card(card) -%}
+    <section class="min-w-0 rounded-xl border border-line bg-surface">
+        <div class="flex items-baseline justify-between gap-4 border-b border-line px-5 py-4">
+            <h2 class="text-base font-semibold text-fg">{{ card.title }}</h2>
+            <p class="truncate text-xs text-fg-muted">{{ card.plugin }}</p>
+        </div>
+        <div class="space-y-4 p-5">
+            {%- if card.components is none %}
+                <div class="text-sm">
+                    <p class="font-medium text-danger">{{ card.plugin }} couldn't fill this card.</p>
+                    <p class="mt-1 text-fg-secondary">Something went wrong in the plugin. The rest of the admin works as before.</p>
+                    {%- if card.reason %}<p class="mt-3 break-words font-mono text-xs text-fg">{{ card.reason }}</p>{% endif %}
+                </div>
+            {%- endif %}
+            {%- for part in card.components or [] %}
+                {%- if part.type == "text" %}
+                    <p class="whitespace-pre-line text-sm text-fg-secondary">{{ part.text }}</p>
+                {%- elif part.type == "alert" %}
+                    {{ ui.alert(part.text, part.tone) }}
+                {%- elif part.type == "stats" %}
+                    <dl class="flex flex-wrap gap-x-8 gap-y-4">
+                        {%- for stat in part.items %}
+                            <div>
+                                <dt class="text-sm text-fg-secondary">{{ stat.label }}</dt>
+                                <dd class="mt-1 text-2xl font-semibold tracking-tight text-fg">{{ stat.value }}</dd>
+                                {%- if stat.note %}<dd class="text-xs text-fg-muted">{{ stat.note }}</dd>{% endif %}
+                            </div>
+                        {%- endfor %}
+                    </dl>
+                {%- elif part.type == "table" %}
+                    {{ table(part) }}
+                {%- elif part.type == "buttons" %}
+                    {{ buttons(part) }}
+                {%- endif %}
+            {%- endfor %}
+        </div>
+    </section>
+{%- endmacro %}
+
+{# Which plugins couldn't fill their columns of a list. #}
+{% macro failed_columns(columns) -%}
+    {%- for column in columns if column.failed %}
+        <p class="text-sm text-fg-secondary">{{ column.plugin }} couldn't fill its column “{{ column.title }}”.</p>
+    {%- endfor %}
+{%- endmacro %}

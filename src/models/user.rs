@@ -50,6 +50,16 @@ pub enum Role {
     Author,
 }
 
+impl From<Role> for anvilpress_plugin_api::admin::Role {
+    fn from(role: Role) -> Self {
+        match role {
+            Role::Admin => Self::Admin,
+            Role::Editor => Self::Editor,
+            Role::Author => Self::Author,
+        }
+    }
+}
+
 impl User {
     /// Signing in takes a code from an authenticator app as well as the password...
     pub fn has_two_factor(&self) -> bool {

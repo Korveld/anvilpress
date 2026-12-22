@@ -1,0 +1,66 @@
+name = "Content stats"
+version = "1.0.0"
+api = 1
+description = "How much the site publishes: posts and words by month, as a table, a chart and a dashboard card."
+author = "The AnvilPress contributors"
+license = "MIT OR Apache-2.0"
+
+[permissions]
+content = ["read"]
+storage = true
+admin = ["ui"]
+
+[[hook]]
+name = "post.saved"
+
+[[hook]]
+name = "post.deleted"
+
+[[page]]
+slug = "months"
+title = "Months"
+icon = "table"
+role = "editor"
+
+[[page.action]]
+name = "set_goal"
+
+[[page.action.field]]
+key = "goal"
+label = "Posts a month"
+description = "Leave it empty for no goal."
+type = "number"
+min = 1
+max = 1000
+
+[[page.action]]
+name = "count"
+
+[[page.action.field]]
+key = "batch"
+label = "Batch"
+type = "number"
+required = true
+min = 1
+max = 100000
+
+[[page]]
+slug = "chart"
+title = "Chart"
+icon = "chart-bar"
+role = "editor"
+frame = "chart.html"
+
+[[page.action]]
+name = "year"
+read_only = true
+
+[[page.action.field]]
+key = "year"
+label = "Year"
+type = "number"
+
+[[card]]
+name = "stats"
+title = "Content stats"
+role = "editor"

@@ -1,20 +1,20 @@
 use laravel::auth::Authenticated;
-use laravel::db;
 use laravel::inertia::{self, Page, props};
-use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use laravel::validation::invalid;
 use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions;
+use crate::actions::posts::PostFields;
 use crate::http::handlers::admin::editor::{self, EditorUrls};
 use crate::http::handlers::admin::media_library::{self, FileEntry};
 use crate::http::handlers::admin::{block_conversions, previews, published_posts, restored_posts, trashed_posts};
 use crate::http::handlers::blog;
 use crate::models::{Category, Media, Post, PostPolicy, SiteSettings, Status, Tag, User};
 use crate::support::blocks::Document;
+use crate::support::hooks::catalog::Kind;
+use crate::support::plugins::{meta, widgets};
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -35,6 +35,8 @@ pub struct StorePost {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     #[validate(max_length(1000))]
     excerpt: Option<String>,
     #[serde(default)]
@@ -57,6 +59,8 @@ pub struct UpdatePost {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     #[validate(max_length(1000))]
     excerpt: Option<String>,
     #[serde(default)]
@@ -69,6 +73,38 @@ pub struct UpdatePost {
     new_tags: Option<String>,
     #[validate(exists(Media::id))]
     featured_media_id: Option<u64>,
+}
+
+impl From<StorePost> for PostFields {
+    fn from(form: StorePost) -> Self {
+        Self {
+            title: form.title,
+            slug: form.slug,
+            content: form.content,
+            meta: form.meta,
+            excerpt: form.excerpt,
+            category_ids: form.category_ids,
+            tag_ids: form.tag_ids,
+            new_tags: form.new_tags,
+            featured_media_id: form.featured_media_id,
+        }
+    }
+}
+
+impl From<UpdatePost> for PostFields {
+    fn from(form: UpdatePost) -> Self {
+        Self {
+            title: form.title,
+            slug: form.slug,
+            content: form.content,
+            meta: form.meta,
+            excerpt: form.excerpt,
+            category_ids: form.category_ids,
+            tag_ids: form.tag_ids,
+            new_tags: form.new_tags,
+            featured_media_id: form.featured_media_id,
+        }
+    }
 }
 
 /// Lists posts, or the trash with `?trashed=true`; htmx filter requests get only the results block...
@@ -119,11 +155,13 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let partial = request.header("hx-target") == Some("results");
 
+    let ids: Vec<u64> = posts.items().iter().map(|post| post.id).collect();
+    let columns = widgets::columns(&user, Kind::Post, &ids).await?;
     let trash_days = actions::posts::TRASH_DAYS;
 
     Ok(view(
         "admin.posts.index",
-        data! { posts, authors, filters, trash_count, trash_days },
+        data! { posts, authors, filters, trash_count, trash_days, columns },
     )
     .fragment_if(partial, "results"))
 }
@@ -138,32 +176,7 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<StorePost>,
 ) -> laravel::Result<Redirect> {
-    let slug = slug_for(form.slug.as_deref(), &form.title, None).await?;
-    let featured_media_id = featured_image(form.featured_media_id).await?;
-    let content = editor::content(form.content)?;
-
-    let post = db::transaction(async |_| {
-        let post = create!(Post {
-            author: &user,
-            title: &form.title,
-            slug: &slug,
-            content: &content,
-            excerpt: form.excerpt.as_deref().unwrap_or_default(),
-            featured_media_id: featured_media_id,
-        })
-        .await?;
-
-        actions::posts::sync_terms(
-            &post,
-            &form.category_ids,
-            &form.tag_ids,
-            form.new_tags.as_deref().unwrap_or_default(),
-        )
-        .await?;
-
-        Ok(post)
-    })
-    .await?;
+    let post = actions::posts::create(&user, form.into()).await?;
 
     Ok(redirect!(edit, &post).with("status", "Draft saved."))
 }
@@ -174,34 +187,16 @@ pub async fn edit(Authenticated(user): Authenticated<User>, post: Post) -> larav
     editor(&user, Some(post)).await
 }
 
-pub async fn update(mut post: Post, Valid(form): Valid<UpdatePost>) -> laravel::Result<Redirect> {
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    post: Post,
+    Valid(form): Valid<UpdatePost>,
+) -> laravel::Result<Redirect> {
     if post.is_trashed() {
         return Ok(redirect!(edit, &post).with("error", "Restore the post before editing it."));
     }
 
-    let slug = slug_for(form.slug.as_deref(), &form.title, Some(post.id)).await?;
-    let featured_media_id = featured_image(form.featured_media_id).await?;
-    let content = editor::content(form.content)?;
-
-    db::transaction(async |_| {
-        update!(post {
-            title: &form.title,
-            slug: &slug,
-            content: &content,
-            excerpt: form.excerpt.as_deref().unwrap_or_default(),
-            featured_media_id: featured_media_id,
-        })
-        .await?;
-
-        actions::posts::sync_terms(
-            &post,
-            &form.category_ids,
-            &form.tag_ids,
-            form.new_tags.as_deref().unwrap_or_default(),
-        )
-        .await
-    })
-    .await?;
+    let post = actions::posts::save(&user, post, form.into()).await?;
 
     Ok(redirect!(edit, &post).with("status", "Post saved."))
 }
@@ -291,6 +286,7 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
         },
     };
 
+    let plugin_panels = meta::panels(user, Kind::Post, post.as_ref().map(|post| post.id)).await?;
     let post = match post {
         Some(post) => Some(editor_post(post).await?),
         None => None,
@@ -305,6 +301,8 @@ async fn editor(user: &User, post: Option<Post>) -> laravel::Result<Page> {
             categories => categories,
             tags => tags,
             urls => urls,
+            plugin_blocks => editor::plugin_blocks().await?,
+            plugin_panels => plugin_panels,
             trash_days => actions::posts::TRASH_DAYS,
         },
     ))
@@ -348,36 +346,4 @@ async fn editor_post(post: Post) -> laravel::Result<EditorPost> {
         tag_ids,
         featured_media,
     })
-}
-
-/// The chosen featured image, which has to be an image rather than, say, a PDF...
-async fn featured_image(media_id: Option<u64>) -> laravel::Result<Option<u64>> {
-    let Some(id) = media_id else {
-        return Ok(None);
-    };
-
-    if !Media::find_or_fail(id).await?.is_image() {
-        invalid!(featured_media_id => "Choose an image for the featured image.");
-    }
-
-    Ok(Some(id))
-}
-
-/// A slug the author typed must be free; without one, the title's slug gets a numeric suffix when taken...
-async fn slug_for(typed: Option<&str>, title: &str, except: Option<u64>) -> laravel::Result<String> {
-    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
-        return actions::posts::unique_slug(title, except).await;
-    };
-
-    let slug = typed.slug();
-
-    if slug.is_empty() {
-        invalid!(slug => "The slug needs at least one letter or number.");
-    }
-
-    if actions::posts::slug_taken(&slug, except).await? {
-        invalid!(slug => "Another post already uses this slug.");
-    }
-
-    Ok(slug)
 }

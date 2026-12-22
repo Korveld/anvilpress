@@ -27,6 +27,7 @@ pub fn configure() -> ApplicationBuilder {
             ("SESSION_DRIVER", "memory"),
             ("SMS_SENDER", "log"),
             ("THEMES_PATHS", "themes,tests/fixtures/themes"),
+            ("PLUGINS_PATHS", "plugins,tests/fixtures/installed-plugins"),
             ("WORKFLOW_STORE", "memory"),
         ])
         .refresh_database()

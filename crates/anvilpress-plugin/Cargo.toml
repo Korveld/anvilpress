@@ -1,0 +1,18 @@
+[package]
+name = "anvilpress-plugin"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Write AnvilPress plugins in Rust: hook handlers, settings, content, storage and HTTP"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Korveld/anvilpress"
+documentation = "https://docs.rs/anvilpress-plugin"
+readme = "README.md"
+keywords = ["anvilpress", "cms", "plugin", "wasm", "extism"]
+categories = ["wasm", "web-programming"]
+
+[dependencies]
+anvilpress-plugin-api = { version = "0.1.0", path = "../anvilpress-plugin-api" }
+extism-pdk = { version = "1.4", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

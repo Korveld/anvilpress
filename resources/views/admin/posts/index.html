@@ -1,10 +1,11 @@
 {% extends "admin.layouts.app" %}
+{% import "admin.plugins.parts" as parts %}
 
 {% block title %}{{ "Trash" if filters.trashed else "Posts" }}{% endblock %}
 
 {% block breadcrumbs %}
     {%- if filters.trashed %}
-        <a href="{{ route("posts::index") }}" class="hover:text-fg">Posts</a>
+        <a href="{{ route("admin::posts::index") }}" class="hover:text-fg">Posts</a>
         <span class="mx-1.5 text-fg-muted">/</span>
         <span class="text-fg" aria-current="page">Trash</span>
     {%- else %}
@@ -12,11 +13,11 @@
     {%- endif %}
 {% endblock %}
 
-{% block actions %}{{ ui.button("New post", href=route("posts::create")) }}{% endblock %}
+{% block actions %}{{ ui.button("New post", href=route("admin::posts::create")) }}{% endblock %}
 
 {% block content %}
-    <form method="GET" action="{{ route("posts::index") }}" role="search"
-          hx-get="{{ route("posts::index") }}"
+    <form method="GET" action="{{ route("admin::posts::index") }}" role="search"
+          hx-get="{{ route("admin::posts::index") }}"
           hx-target="#results"
           hx-push-url="true"
           hx-trigger="change, input changed delay:300ms from:find input[type=search]"
@@ -33,25 +34,28 @@
     <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
         {%- if filters.trashed %}
             <p class="text-fg-secondary">Posts in the trash are deleted for good after {{ trash_days }} days. Open one to restore it.</p>
-            <a href="{{ route("posts::index") }}" class="font-medium text-accent-fg hover:underline">Back to posts</a>
+            <a href="{{ route("admin::posts::index") }}" class="font-medium text-accent-fg hover:underline">Back to posts</a>
         {%- else %}
             <span></span>
-            <a href="{{ route("posts::index") }}?trashed=true" class="inline-flex items-center gap-1.5 text-fg-secondary hover:text-fg">{{ icon("trash-2") }}Trash ({{ trash_count }})</a>
+            <a href="{{ route("admin::posts::index") }}?trashed=true" class="inline-flex items-center gap-1.5 text-fg-secondary hover:text-fg">{{ icon("trash-2") }}Trash ({{ trash_count }})</a>
         {%- endif %}
     </div>
 
     <div id="results" class="space-y-4">
         {%- block results %}
             {%- if posts.data %}
-                {% call ui.table(["Title", "Author", "Status", "Deleted" if filters.trashed else "Updated"]) %}
+                {{ parts.failed_columns(columns) }}
+                {% call ui.table(["Title", "Author", "Status"] + columns|map(attribute="title")|list + ["Deleted" if filters.trashed else "Updated"]) %}
                     {%- for post in posts.data %}
                         <tr class="hover:bg-elevated/50">
                             <td class="px-4 py-3.5">
-                                <a href="{{ route("posts::edit", post) }}" class="font-medium text-accent-fg hover:underline">{{ post.title }}</a>
+                                <a href="{{ route("admin::posts::edit", post) }}" class="font-medium text-accent-fg hover:underline">{{ post.title }}</a>
                                 <span class="block text-xs text-fg-muted">/blog/{{ post.slug }}</span>
                             </td>
                             <td class="px-4 py-3.5 text-fg-secondary">{{ post.author.name }}</td>
                             <td class="px-4 py-3.5">{{ ui.status_badge(post.status) }}</td>
+                            {%- set position = loop.index0 %}
+                            {%- for column in columns %}<td class="px-4 py-3.5 text-fg-secondary">{{ parts.value(column.cells[position]) }}</td>{% endfor %}
                             {%- set moment = post.deleted_at if filters.trashed else post.updated_at %}
                             <td class="px-4 py-3.5 text-fg-secondary"><time datetime="{{ moment }}">{{ moment|for_humans }}</time></td>
                         </tr>

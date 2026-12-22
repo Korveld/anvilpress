@@ -9,11 +9,12 @@ use laravel::db;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod anchors;
 mod from_markdown;
 mod render;
 
 pub use from_markdown::from_markdown;
-pub use render::{render, to_plain_text};
+pub use render::{Placeholders, Rendered, render, render_blocks, to_plain_text};
 
 /// The version of the document format; it changes only with a migration of the stored documents.
 pub const VERSION: u32 = 1;
@@ -49,6 +50,7 @@ pub enum Block {
     Separator(Separator),
     Image(Image),
     Classic(Classic),
+    Plugin(PluginBlock),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -129,6 +131,20 @@ pub struct Image {
 pub struct Classic {
     pub markdown: String,
 }
+
+/// A block a plugin renders (`support::plugins`): which plugin, which of its blocks, and the attributes its form set.
+/// The document keeps it whatever happens to the plugin; while the plugin is off or gone the site shows nothing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginBlock {
+    pub plugin: String,
+    pub name: String,
+    #[serde(default)]
+    pub attrs: serde_json::Map<String, Value>,
+}
+
+/// A plugin block's attributes are kept up to this size, as JSON...
+pub const MAX_PLUGIN_ATTRS_BYTES: usize = 64 * 1024;
 
 /// Formatted text inside a block: only `strong`, `em`, `code`, `a href` and `br`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,6 +304,19 @@ impl Block {
                 }
                 Self::Classic(Classic { markdown })
             }
+            Self::Plugin(block) => {
+                if !is_name(&block.plugin, b'-') || !is_name(&block.name, b'_') {
+                    return Err(
+                        "A plugin's block names its plugin and block in lowercase letters, digits and - or _.".into(),
+                    );
+                }
+                if Value::Object(block.attrs.clone()).to_string().len() > MAX_PLUGIN_ATTRS_BYTES {
+                    return Err(format!(
+                        "A plugin block's attributes take more than {MAX_PLUGIN_ATTRS_BYTES} bytes."
+                    ));
+                }
+                Self::Plugin(block)
+            }
         })
     }
 }
@@ -314,6 +343,15 @@ fn checked_items(items: Vec<ListItem>, depth: usize) -> Result<Vec<ListItem>, St
             })
         })
         .collect()
+}
+
+/// A plugin's slug (with `-`) or a block's name (with `_`): lowercase, starting with a letter, up to 64 characters...
+fn is_name(name: &str, separator: u8) -> bool {
+    name.len() <= 64
+        && name.starts_with(|first: char| first.is_ascii_lowercase())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == separator)
 }
 
 fn is_image_url(url: &str) -> bool {

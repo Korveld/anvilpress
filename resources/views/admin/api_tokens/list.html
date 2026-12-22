@@ -1,0 +1,21 @@
+{# A user's API tokens, on their profile and, for admins, on the user's page. #}
+{% import "admin.components.ui" as ui %}
+
+{% macro list(rows) -%}
+    {% call ui.table(["Name", "Access", "Last used", "Expires", ""]) %}
+        {%- for row in rows %}
+            <tr class="align-top">
+                <td class="px-4 py-3.5">
+                    <span class="font-medium text-fg">{{ row.token.name }}</span><br>
+                    <code class="font-mono text-xs text-fg-secondary">{{ row.token.prefix }}…</code>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3.5">{{ ui.badge("Read and write", "warning") if row.token.access == "write" else ui.badge("Read only") }}</td>
+                <td class="whitespace-nowrap px-4 py-3.5 text-fg-secondary">{{ row.last_used or "Never" }}</td>
+                <td class="whitespace-nowrap px-4 py-3.5 text-fg-secondary">{{ ui.badge("Expired", "danger") if row.expired else (row.expires or "Never") }}</td>
+                <td class="px-4 py-3.5">
+                    <div class="flex justify-end">{{ ui.confirm("Revoke “" ~ row.token.name ~ "”?", "Whatever uses this token stops working at once. This can't be undone.", action=route("api_tokens::destroy", row.token), trigger="Revoke", confirm_label="Revoke") }}</div>
+                </td>
+            </tr>
+        {%- endfor %}
+    {% endcall %}
+{%- endmacro %}

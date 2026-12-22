@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <title>Posts by month</title>
+        <link rel="stylesheet" href="chart.css" />
+        <script type="module" src="chart.js"></script>
+    </head>
+    <body>
+        <header>
+            <h1 id="title">Posts by month</h1>
+            <label id="years" hidden
+                >Year
+                <select id="year"></select
+            ></label>
+        </header>
+        <p id="message" role="status">Loading…</p>
+        <div id="chart" hidden>
+            <div id="plot">
+                <div id="grid" aria-hidden="true"></div>
+                <ul id="columns" aria-labelledby="title"></ul>
+                <p id="goal" hidden></p>
+                <p id="tooltip" aria-hidden="true" hidden></p>
+            </div>
+            <details>
+                <summary>Show as a table</summary>
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Month</th>
+                            <th scope="col">Posts</th>
+                            <th scope="col">Words</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </details>
+        </div>
+    </body>
+</html>

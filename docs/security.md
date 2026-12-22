@@ -31,7 +31,19 @@ demote or delete themselves, so a site always keeps an admin. Every admin route 
 
 **Activity** in the admin (admins only) shows who changed what and when: content, media, menus, users, settings and
 themes, sign-ins, failed sign-ins and locks, with the address and browser they came from. It names the fields that
-changed, never their values, so no content, passwords or codes end up in it. Entries are kept for 90 days.
+changed, never their values, so no content, passwords or codes end up in it. Entries are kept for 90 days. What was
+done through the [API](api.md) names the token as well as its owner.
+
+### API tokens
+
+A token for the [API](api.md) acts with its owner's role, and may be limited to reading. Making one takes the password.
+AnvilPress shows it once and stores only its SHA-256 hash. The API ignores the session's cookies, so another site can't
+use it through a signed-in browser, and without a token it gives only what the site shows. Tokens can't manage users,
+settings, menus, themes, plugins or profiles.
+
+A token asks for no two-factor code and keeps working after its owner changes their password. If an account may have
+been broken into, revoke its tokens too: its owner does it in their profile, an admin on the user's page. Deleting the
+user deletes them.
 
 ### Requests from other sites
 
@@ -79,6 +91,53 @@ Every response carries:
 Visitors who aren't signed in get no cookies and no session, and the site has no forms that change anything, so
 there is nothing to steal or forge. Their pages come from the page cache.
 
+### Plugins
+
+A plugin's code comes from someone else, so AnvilPress treats it as hostile: whatever it does, it reaches only what an
+admin agreed to, and it can't take the site down. Two exceptions, its scripts on the site and drafts, are below.
+
+**What a plugin can't do:**
+
+- **Touch the server.** Its module runs as WebAssembly in a sandbox: no files, no environment, no processes, no
+  database. It sees what AnvilPress hands it and calls the few functions AnvilPress offers.
+- **Reach more than it asked for.** Its permissions are in its manifest; an admin confirms the list before turning it
+  on, and again when an update asks for more ([each is described here](plugins.md#permissions)). It never gets
+  passwords, sessions, API tokens, users' emails, or another plugin's settings, storage or metadata.
+- **Send requests anywhere else.** They go only to the host names in its manifest, never to an IP address, and
+  redirects aren't followed. AnvilPress doesn't check which address a name leads to, so think twice about a name on
+  your own network.
+- **Put scripts into content.** The HTML it returns is cleaned like everything else: no scripts, frames, styles or
+  event handlers. It still decides what readers see there, links and images included. An image may come from any
+  address, and the browser that loads it tells that address whatever the plugin wrote into it, so a plugin that
+  changes content can pass something on even without the `http` permission.
+- **Write posts.** It can change or refuse one while a person saves it, and the text on its way to the page. The
+  checks after it are the same as for people.
+- **Stop the site.** Each call has limits on time and memory. A failed one is skipped, and a plugin that keeps failing
+  is turned off, with an entry in the activity log.
+
+**Its pages in the admin** are drawn by AnvilPress from a description, as text. A page with the plugin's own scripts
+(the permission `admin:ui`) runs in `<iframe sandbox="allow-scripts allow-forms">` without `allow-same-origin`. That
+gives the frame an origin of its own: as far as the browser is concerned it's another site, so its scripts can't read
+the admin's page, cookies, storage or CSRF token, and its policy leaves it no network. It can only ask over a small
+bridge: carry out one of the plugin's actions, with the role of whoever is signed in checked by the server, open a page
+of the admin, show a note under the plugin's name, or change the frame's height. It can still draw anything inside its
+frame, a false sign-in form too: AnvilPress never asks for your password on a plugin's page.
+
+**What you trust a plugin with:**
+
+- **Its scripts on the site, if it asks for them** (the permission `site:scripts`). Unlike everything above, scripts a
+  plugin adds to the site's pages aren't in a sandbox. The site and the admin share an address, so when someone signed
+  in opens a page with such a script, it can do in the admin whatever they can. The dialog that turns the plugin on
+  warns of it, and an update that adds scripts keeps the plugin off until an admin agrees. Turn such a plugin on only
+  if you'd trust its author with an admin account.
+- **Drafts.** A plugin that works on posts as they're written sees them before they're published: hooks such as
+  `post.saved` hand it every post that's saved, and its blocks and shortcodes get the text for the preview. The dialog
+  says so. With a permission such as `http:api.example.com`, it could send that text there.
+- **What it's told.** Settings you type in, an API key too, are the plugin's to use, at the hosts it may reach. Secret
+  ones are encrypted in the database and never shown again.
+
+Themes have no sandbox: a theme's templates and scripts are part of the site. Install only ones you trust.
+
 ### Dependencies
 
 CI checks the Rust and npm dependencies for known vulnerabilities on every push and once a week (`cargo audit`,
@@ -103,6 +162,7 @@ updates weekly.
   them, or, if the proxy serves them itself, send the same `nosniff` and `sandbox` headers and never pass them to PHP
   or CGI.
 - **Turn on two-factor sign-in** for every admin and editor account, and keep the recovery codes somewhere safe.
+- **`CORS_ALLOWED_ORIGINS`** names the sites whose scripts may read the API; leave it empty unless you have one.
 - **Watch Activity** for sign-in failures and locks, and for changes nobody remembers making.
 - **Back up** the database and `storage/app` together.
 
@@ -120,6 +180,13 @@ AnvilPress sends two policies:
 
 Both forbid plugins (`object-src 'none'`), framing by other sites (`frame-ancestors 'self'`), changing the page's base
 address and sending forms to other sites. Neither allows `eval` or inline `style="…"` and `onclick="…"` attributes.
+
+A plugin's own page in the admin (the permission `admin:ui`) gets a third, stricter policy. It is shown in a sandboxed
+frame without an origin, so its scripts can't read the admin's page, cookies or tokens, and `connect-src 'none'` keeps
+them off the network. It asks the admin for things over a small bridge, which checks every message; the plugin's
+actions are sent by the admin itself, with the signed-in person's role checked as for any form. The frame's policy is
+sent whatever `CSP` says, but it's the admin's own policy that stops a frame from opening another site: keep `CSP=on`
+if you use such plugins.
 
 For theme authors this means: scripts and styles go in the theme's `assets/` and are linked with `theme_asset(..)`;
 no inline `<script>`, `<style>`, `style="…"` or `on…` handlers, and no fonts or scripts from other sites. The

@@ -1,13 +1,185 @@
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
+use laravel::validation::invalid;
+use serde_json::Value;
 
-use crate::models::{Post, Status, Tag};
+use crate::actions::{documents, post_meta};
+use crate::models::{Media, Post, Status, Tag, User};
 use crate::support::activity::{self, Subject};
+use crate::support::blocks::Document;
+use crate::support::hooks::{
+    self,
+    catalog::{self, Kind, Meta, PostDraft, PostSaving, Saving},
+};
 use crate::support::page_cache;
+use crate::support::plugins::meta;
 
 /// How long a post stays in the trash before it's deleted for good, as WordPress's EMPTY_TRASH_DAYS...
 pub const TRASH_DAYS: i64 = 30;
+
+/// What a post is saved with, from the editor or the API; a part that's none is empty or, for the slug, made from the
+/// title...
+#[derive(Debug, Default)]
+pub struct PostFields {
+    pub title: String,
+    pub slug: Option<String>,
+    pub content: Option<Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`); fields left out stay as they are...
+    pub meta: Option<Value>,
+    pub excerpt: Option<String>,
+    pub category_ids: Vec<u64>,
+    pub tag_ids: Vec<u64>,
+    /// Names separated by commas...
+    pub new_tags: Option<String>,
+    pub featured_media_id: Option<u64>,
+}
+
+/// Creates a draft by `user`...
+pub async fn create(user: &User, fields: PostFields) -> laravel::Result<Post> {
+    let featured_media_id = featured_image(fields.featured_media_id).await?;
+    let meta = meta::check(user, Kind::Post, None, fields.meta).await?;
+    let (draft, content) = drafted(
+        &fields.title,
+        fields.slug,
+        fields.excerpt,
+        fields.content,
+        None,
+        user.id,
+        meta.saved,
+    )
+    .await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, None).await?;
+
+    db::transaction(async |_| {
+        let post = create!(Post {
+            author: user,
+            title: &draft.title,
+            slug: &slug,
+            content: &content,
+            excerpt: &draft.excerpt,
+            featured_media_id: featured_media_id,
+        })
+        .await?;
+
+        sync_terms(
+            &post,
+            &fields.category_ids,
+            &fields.tag_ids,
+            fields.new_tags.as_deref().unwrap_or_default(),
+        )
+        .await?;
+        post_meta::store(Kind::Post, post.id, &meta.changes).await?;
+
+        Ok(post)
+    })
+    .await
+}
+
+/// Saves the post as `user` left it...
+pub async fn save(user: &User, mut post: Post, fields: PostFields) -> laravel::Result<Post> {
+    let featured_media_id = featured_image(fields.featured_media_id).await?;
+    let meta = meta::check(user, Kind::Post, Some(post.id), fields.meta).await?;
+    let (draft, content) = drafted(
+        &fields.title,
+        fields.slug,
+        fields.excerpt,
+        fields.content,
+        Some(post.id),
+        post.author_id,
+        meta.saved,
+    )
+    .await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, Some(post.id)).await?;
+
+    let before = post.updated_at;
+    db::transaction(async |_| {
+        update!(post {
+            title: &draft.title,
+            slug: &slug,
+            content: &content,
+            excerpt: &draft.excerpt,
+            featured_media_id: featured_media_id,
+        })
+        .await?;
+
+        sync_terms(
+            &post,
+            &fields.category_ids,
+            &fields.tag_ids,
+            fields.new_tags.as_deref().unwrap_or_default(),
+        )
+        .await?;
+        post_meta::save_for_post(&mut post, before, &meta.changes).await
+    })
+    .await?;
+
+    Ok(post)
+}
+
+/// What was sent, checked, then passed through the `post.saving` filter, which may change it or refuse it...
+async fn drafted(
+    title: &str,
+    slug: Option<String>,
+    excerpt: Option<String>,
+    content: Option<serde_json::Value>,
+    id: Option<u64>,
+    author_id: u64,
+    meta: Meta,
+) -> laravel::Result<(PostDraft, Document)> {
+    let draft = PostDraft {
+        title: title.to_owned(),
+        slug,
+        excerpt: excerpt.unwrap_or_default(),
+        content: catalog::document(&documents::checked(content).await?)?,
+    };
+    let saving = Saving {
+        id,
+        author_id,
+        parent_id: None,
+        meta,
+    };
+
+    let draft = hooks::apply::<PostSaving>(draft, &saving).await?;
+    // Handlers' documents were checked as they came; this is the one to store...
+    match catalog::checked_document(&draft.content) {
+        Ok(content) => Ok((draft, content)),
+        Err(error) => invalid!(content => error),
+    }
+}
+
+/// The chosen featured image, which has to be an image rather than, say, a PDF...
+async fn featured_image(media_id: Option<u64>) -> laravel::Result<Option<u64>> {
+    let Some(id) = media_id else {
+        return Ok(None);
+    };
+
+    if !Media::find_or_fail(id).await?.is_image() {
+        invalid!(featured_media_id => "Choose an image for the featured image.");
+    }
+
+    Ok(Some(id))
+}
+
+/// A slug the author typed must be free; without one, the title's slug gets a numeric suffix when taken...
+async fn slug_for(typed: Option<&str>, title: &str, except: Option<u64>) -> laravel::Result<String> {
+    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
+        return unique_slug(title, except).await;
+    };
+
+    let slug = typed.slug();
+
+    if slug.is_empty() {
+        invalid!(slug => "The slug needs at least one letter or number.");
+    }
+
+    if slug_taken(&slug, except).await? {
+        invalid!(slug => "Another post already uses this slug.");
+    }
+
+    Ok(slug)
+}
 
 /// Turns `source` into a slug no other post uses, adding `-2`, `-3`, … when it's taken...
 pub async fn unique_slug(source: &str, except: Option<u64>) -> laravel::Result<String> {

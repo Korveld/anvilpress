@@ -5,7 +5,10 @@ use serde::Serialize;
 
 use crate::http::handlers::blog;
 use crate::models::{Post, SiteSettings};
-use crate::support::blocks;
+use crate::support::hooks::{
+    self,
+    catalog::{Destination, Kind, Meta, Rendering},
+};
 
 /// A post in the feed; `content` is its whole text as HTML when the Reading settings ask for it...
 #[derive(Serialize)]
@@ -44,8 +47,11 @@ pub async fn show() -> laravel::Result<View> {
             published: rfc822(post.published_at.unwrap_or(post.created_at))?,
             author: post.author.name.clone(),
             categories: post.categories.iter().map(|category| category.name.clone()).collect(),
-            summary: post.summary(),
-            content: site.feed_full_text.then(|| blocks::render(&post.content)),
+            summary: hooks::excerpt(post).await?,
+            content: match site.feed_full_text {
+                true => Some(hooks::render_content(&post.content, &feed_rendering(post.id)).await?),
+                false => None,
+            },
         });
     }
 
@@ -55,6 +61,15 @@ pub async fn show() -> laravel::Result<View> {
 
     Ok(view("seo.feed", data! { site, items, home, feed_url, built })
         .with_header("content-type", "application/rss+xml; charset=utf-8"))
+}
+
+fn feed_rendering(id: u64) -> Rendering {
+    Rendering {
+        destination: Destination::Feed,
+        kind: Some(Kind::Post),
+        id: Some(id),
+        meta: Meta::new(),
+    }
 }
 
 /// RSS dates are RFC 822 dates, such as `Sun, 20 Dec 2026 13:45:00 +0000`...

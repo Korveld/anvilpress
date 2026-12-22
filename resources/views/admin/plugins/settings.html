@@ -1,0 +1,22 @@
+{% extends "admin.layouts.app" %}
+
+{% block title %}{{ name }} settings{% endblock %}
+
+{% block content %}
+    <p class="text-sm"><a href="{{ route("plugins::index") }}" class="text-fg-secondary hover:text-fg">Plugins</a> <span aria-hidden="true" class="text-fg-muted">/</span> <span class="text-fg">{{ name }}</span></p>
+
+    <form method="POST" action="{{ route("plugin_settings::update", slug) }}" class="max-w-2xl space-y-6">
+        {{ csrf_field() }}
+        <input type="hidden" name="_method" value="PUT">
+
+        {% call ui.card(name ~ " settings") %}
+            <div class="space-y-5">
+                {%- for field in fields %}
+                    {{ ui.plugin_field("settings", field) }}
+                {%- endfor %}
+            </div>
+        {% endcall %}
+
+        <div class="flex justify-end">{{ ui.button("Save settings", "primary", attrs={"type": "submit"}) }}</div>
+    </form>
+{% endblock %}

@@ -1,0 +1,218 @@
+name = "Hello"
+version = "1.0.0"
+api = 1
+description = "Greets readers and remembers the last post it saw published."
+author = "The AnvilPress contributors"
+license = "MIT"
+
+[permissions]
+admin = ["ui"]
+site = ["scripts"]
+content = ["read"]
+storage = true
+http = ["api.example.com"]
+
+[[hook]]
+name = "content.render"
+
+[[hook]]
+name = "post.published"
+
+[[hook]]
+name = "post.after_content"
+priority = 20
+
+[[hook]]
+name = "post.saving"
+
+[[block]]
+name = "greeting"
+title = "Greeting"
+description = "Greets someone by name."
+icon = "heart"
+keywords = ["hello", "welcome"]
+
+[[block.field]]
+key = "name"
+label = "Name"
+type = "string"
+default = "you"
+max_length = 40
+
+[[block.field]]
+key = "times"
+label = "Times"
+type = "number"
+min = 1
+max = 3
+
+[[block]]
+name = "headings"
+title = "Heading count"
+
+[[shortcode]]
+name = "greet"
+
+[[shortcode]]
+name = "note"
+
+[[shortcode]]
+name = "boom"
+
+[assets]
+styles = ["hello.css"]
+scripts = ["hello.js"]
+
+[[page]]
+slug = "notes"
+title = "Notes"
+icon = "message-square"
+role = "author"
+
+[[page.action]]
+name = "add"
+
+[[page.action.field]]
+key = "text"
+label = "Text"
+type = "string"
+required = true
+max_length = 60
+
+[[page.action.field]]
+key = "kind"
+label = "Kind"
+type = "select"
+default = "idea"
+options = [{ value = "idea", label = "Idea" }, { value = "task", label = "Task" }]
+
+[[page.action.field]]
+key = "stars"
+label = "Stars"
+type = "number"
+min = 1
+max = 5
+
+[[page.action.field]]
+key = "urgent"
+label = "Urgent"
+type = "boolean"
+
+[[page.action.field]]
+key = "source"
+label = "Source"
+type = "string"
+
+[[page.action]]
+name = "delete"
+
+[[page.action.field]]
+key = "id"
+label = "Note"
+type = "number"
+required = true
+
+[[page]]
+slug = "look"
+title = "Greeting look"
+menu = "appearance"
+role = "editor"
+
+[[page]]
+slug = "checks"
+title = "Greeting checks"
+menu = "tools"
+role = "author"
+
+[[page]]
+slug = "limits"
+title = "Greeting limits"
+menu = "settings"
+
+[[page]]
+slug = "chart"
+title = "Greeting chart"
+role = "author"
+frame = "chart/index.html"
+
+[[page.action]]
+name = "count"
+read_only = true
+
+[[page.action.field]]
+key = "kind"
+label = "Kind"
+type = "select"
+options = [{ value = "idea", label = "Idea" }, { value = "task", label = "Task" }]
+
+[[page.action]]
+name = "library"
+read_only = true
+
+[[page.action.field]]
+key = "per_page"
+label = "Per page"
+type = "number"
+
+[[page.action.field]]
+key = "content"
+label = "Content"
+type = "boolean"
+
+[[page.action]]
+name = "clear"
+
+[[panel]]
+name = "mood"
+title = "Mood"
+description = "How the post feels."
+on = ["post"]
+
+[[panel.field]]
+key = "mood"
+label = "Mood"
+type = "select"
+default = "cheerful"
+options = [{ value = "cheerful", label = "Cheerful" }, { value = "calm", label = "Calm" }]
+
+[[panel.field]]
+key = "stars"
+label = "Stars"
+type = "number"
+min = 1
+max = 5
+
+[[panel.field]]
+key = "line"
+label = "Line"
+type = "string"
+max_length = 40
+
+[[panel]]
+name = "desk"
+title = "Desk notes"
+role = "editor"
+
+[[panel.field]]
+key = "internal"
+label = "Internal note"
+type = "text"
+
+[[card]]
+name = "notes"
+title = "Latest notes"
+role = "author"
+
+[[card]]
+name = "upkeep"
+title = "Upkeep"
+
+[[column]]
+name = "mood"
+title = "Mood of it"
+
+[[column]]
+name = "internal"
+title = "Desk"
+on = ["page"]
+role = "editor"

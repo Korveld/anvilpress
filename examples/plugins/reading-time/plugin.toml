@@ -1,0 +1,43 @@
+name = "Reading time"
+version = "1.0.0"
+api = 1
+description = "Shows how long a post takes to read above its text, and in the list of posts."
+author = "The AnvilPress contributors"
+license = "MIT OR Apache-2.0"
+
+# For the column, which gets the posts it lists with their text...
+[permissions]
+content = ["drafts"]
+
+[[hook]]
+name = "post.before_content"
+
+[[setting]]
+key = "words_per_minute"
+label = "Words per minute"
+description = "How fast your readers read. Most adults read 200 to 250 words a minute."
+type = "number"
+default = 200
+min = 50
+max = 1000
+required = true
+
+[[panel]]
+name = "reading_time"
+title = "Reading time"
+on = ["post"]
+
+[[panel.field]]
+key = "hidden"
+label = "Don't show the reading time"
+type = "boolean"
+default = false
+
+[[column]]
+name = "reading_time"
+title = "Reading time"
+on = ["post"]
+entries = true
+
+[assets]
+styles = ["reading-time.css"]

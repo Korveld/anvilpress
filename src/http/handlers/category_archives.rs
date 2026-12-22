@@ -4,7 +4,7 @@ use laravel::view::View;
 
 use crate::models::{Category, Post};
 use crate::support::themes::{self, Template};
-use crate::support::{listings, seo};
+use crate::support::{hooks, listings, seo};
 
 /// A category's published posts, at `/category/{slug}`...
 pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
@@ -19,6 +19,8 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
             .title(seo::list_title(&category.name, &feed.pagination))
             .description(format!("Posts in the category “{}”.", category.name)),
     );
+
+    hooks::head("category", Some(category.id)).await?;
 
     let theme = themes::current().await?;
 

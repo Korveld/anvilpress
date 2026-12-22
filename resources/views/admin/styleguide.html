@@ -1,4 +1,5 @@
 {% extends "admin.layouts.app" %}
+{% import "admin.plugins.parts" as parts %}
 
 {% block title %}Styleguide{% endblock %}
 
@@ -83,6 +84,7 @@
         <div class="space-y-3">
             {{ ui.alert("Changes are saved automatically every minute.") }}
             {{ ui.alert("Post published.", "success") }}
+            {{ ui.alert("This plugin asks for new permissions.", "warning") }}
             {{ ui.alert("The post could not be saved.", "danger") }}
         </div>
     {% endcall %}
@@ -102,6 +104,10 @@
         {{ ui.pagination(paginator) }}
     </section>
 
+    {% call ui.card("Tabs") %}
+        {{ ui.tabs("Sample sections", [["General", "#", true], ["Reading", "#", false]]) }}
+    {% endcall %}
+
     {% call ui.card("Confirmation dialog") %}
         <div class="flex flex-wrap gap-3">
             {{ ui.confirm("Delete this post?", "The post and its links to categories and tags are removed. This can't be undone.") }}
@@ -110,6 +116,43 @@
             {% endcall %}
         </div>
     {% endcall %}
+
+    {# What plugins describe (`docs/plugins.md`), with the shapes `support::plugins::pages` hands the templates. #}
+    <section class="space-y-3">
+        <h2 class="text-sm font-semibold text-fg">What plugins describe</h2>
+        <p class="max-w-2xl text-sm text-fg-secondary">
+            Plugins' pages, dashboard cards and list columns are made of the components above and the ones in
+            <code class="rounded bg-elevated px-1 py-0.5 text-xs">resources/views/admin/plugins/parts.html</code>.
+        </p>
+        <div class="grid gap-4 lg:grid-cols-2">
+            {{ parts.card({"title": "Subscribers", "plugin": "Newsletter", "components": [
+                {"type": "alert", "text": "Two addresses bounced.", "tone": "warning"},
+                {"type": "stats", "items": [{"label": "Subscribers", "value": "1,204", "note": "12 this week"}, {"label": "Letters", "value": "38"}]},
+                {"type": "table", "columns": ["Letter", "State", ""], "rows": [
+                    [{"text": "Spring news", "href": "#"}, {"text": "Sent", "badge": "success"}, {"buttons": [{"label": "Open", "variant": "ghost", "href": "#"}]}],
+                    [{"text": "Summer news"}, {"text": "Draft", "badge": "neutral"}, none],
+                ]},
+                {"type": "text", "text": "Counted every night."},
+                {"type": "buttons", "items": [{"label": "See them", "variant": "secondary", "href": "#"}]},
+            ]}) }}
+            <div class="space-y-4">
+                {{ parts.card({"title": "Forecast", "plugin": "Weather", "components": none, "reason": "out of time"}) }}
+                {{ parts.table({"columns": ["Email"], "rows": [], "empty": "No subscribers yet."}) }}
+            </div>
+        </div>
+        {% call ui.card("Plugins' fields") %}
+            <form class="grid max-w-2xl gap-5" x-data x-on:submit.prevent>
+                {%- for field in [
+                    {"key": "greeting", "type": "string", "label": "Greeting", "value": "Hello", "description": "Shown above the text."},
+                    {"key": "key", "type": "string", "label": "API key", "secret": true, "saved": true},
+                    {"key": "note", "type": "text", "label": "Note", "value": "Several lines."},
+                    {"key": "times", "type": "number", "label": "Times", "value": 2, "min": 1, "max": 5},
+                    {"key": "mood", "type": "select", "label": "Mood", "value": "calm", "choices": [["calm", "Calm"], ["loud", "Loud"]]},
+                    {"key": "shout", "type": "boolean", "label": "Shout it", "value": true},
+                ] %}{{ ui.plugin_field("sample", field) }}{% endfor %}
+            </form>
+        {% endcall %}
+    </section>
 
     {# A block can't live inside a call block, so this section skips ui.card. #}
     <section class="rounded-xl border border-line bg-surface">

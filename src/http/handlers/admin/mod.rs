@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod api_tokens;
 pub mod block_conversions;
 pub mod cached_pages;
 pub mod categories;
@@ -9,6 +10,11 @@ pub mod media_folders;
 pub mod media_library;
 pub mod menus;
 pub mod pages;
+pub mod plugin_activations;
+pub mod plugin_page_actions;
+pub mod plugin_pages;
+pub mod plugin_settings;
+pub mod plugins;
 pub mod posts;
 pub mod previews;
 pub mod profile;

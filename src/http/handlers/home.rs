@@ -6,7 +6,7 @@ use laravel::view::View;
 use crate::http::handlers::site_pages;
 use crate::models::SiteSettings;
 use crate::support::themes::{self, Template};
-use crate::support::{listings, seo};
+use crate::support::{hooks, listings, seo};
 
 /// The home page: the page chosen in the Reading settings, or the latest posts...
 pub async fn show() -> laravel::Result<View> {
@@ -28,6 +28,7 @@ pub async fn show() -> laravel::Result<View> {
 
     let feed = listings::latest().await?;
     head::merge(Head::new().exact_title(seo::list_title(&seo::home_title(&site), &feed.pagination)));
+    hooks::head(Template::FrontPage(None).kind(), None).await?;
 
     Ok(themes::current().await?.view(
         Template::FrontPage(None),

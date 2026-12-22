@@ -21,8 +21,12 @@ For the purposes of this exception:
   other assets that AnvilPress renders or serves to present a site.
 - **Public Extension Interfaces** means the interfaces that AnvilPress
   documents for use by Plugins and Themes: the plugin manifest format, the
-  host functions, hooks and events exposed to Plugins, the template context,
-  functions and filters exposed to Themes, and the public HTTP API.
+  functions that Plugins export, the host functions, hooks and events exposed
+  to Plugins, the user interface components that Plugins describe and
+  AnvilPress draws, the message bridge between AnvilPress and a Plugin's own
+  pages shown in a frame, the data exchanged through any of these, the
+  template context, functions and filters exposed to Themes, and the public
+  HTTP API.
 
 This exception does not cover:
 

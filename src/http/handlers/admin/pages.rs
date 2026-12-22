@@ -1,20 +1,20 @@
 use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page as InertiaPage, props};
-use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use laravel::validation::invalid;
 use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions;
-use crate::actions::pages::Tree;
+use crate::actions::pages::{PageFields, Tree};
 use crate::http::handlers::admin::editor::{self, EditorUrls};
 use crate::http::handlers::admin::{
     block_conversions, media_library, previews, published_pages, restored_pages, trashed_pages,
 };
 use crate::models::{Page, PagePolicy, SiteSettings, Status, User};
 use crate::support::blocks::Document;
+use crate::support::hooks::catalog::Kind;
+use crate::support::plugins::{meta, widgets};
 
 #[laravel::query]
 #[derive(Serialize)]
@@ -34,6 +34,8 @@ pub struct StorePage {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     parent_id: Option<u64>,
 }
 
@@ -45,7 +47,33 @@ pub struct UpdatePage {
     #[validate(max_length(255))]
     slug: Option<String>,
     content: Option<serde_json::Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`)...
+    meta: Option<serde_json::Value>,
     parent_id: Option<u64>,
+}
+
+impl From<StorePage> for PageFields {
+    fn from(form: StorePage) -> Self {
+        Self {
+            title: form.title,
+            slug: form.slug,
+            content: form.content,
+            meta: form.meta,
+            parent_id: form.parent_id,
+        }
+    }
+}
+
+impl From<UpdatePage> for PageFields {
+    fn from(form: UpdatePage) -> Self {
+        Self {
+            title: form.title,
+            slug: form.slug,
+            content: form.content,
+            meta: form.meta,
+            parent_id: form.parent_id,
+        }
+    }
 }
 
 /// One line of the pages list: the page, how deep it sits under the pages shown, and its address...
@@ -91,9 +119,15 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 
     let partial = request.header("hx-target") == Some("results");
 
+    let ids: Vec<u64> = rows.iter().map(|row| row.page.id).collect();
+    let columns = widgets::columns(&user, Kind::Page, &ids).await?;
     let trash_days = actions::posts::TRASH_DAYS;
 
-    Ok(view("admin.pages.index", data! { rows, filters, trash_count, trash_days }).fragment_if(partial, "results"))
+    Ok(view(
+        "admin.pages.index",
+        data! { rows, filters, trash_count, trash_days, columns },
+    )
+    .fragment_if(partial, "results"))
 }
 
 pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result<InertiaPage> {
@@ -106,18 +140,7 @@ pub async fn store(
     Authenticated(user): Authenticated<User>,
     Valid(form): Valid<StorePage>,
 ) -> laravel::Result<Redirect> {
-    let parent_id = parent_for(form.parent_id, None).await?;
-    let slug = slug_for(form.slug.as_deref(), &form.title, parent_id, None).await?;
-    let content = editor::content(form.content)?;
-
-    let page = create!(Page {
-        author: &user,
-        parent_id: parent_id,
-        title: &form.title,
-        slug: &slug,
-        content: &content,
-    })
-    .await?;
+    let page = actions::pages::create(&user, form.into()).await?;
 
     Ok(redirect!(edit, &page).with("status", "Draft saved."))
 }
@@ -128,22 +151,16 @@ pub async fn edit(Authenticated(user): Authenticated<User>, page: Page) -> larav
     editor(&user, Some(page)).await
 }
 
-pub async fn update(mut page: Page, Valid(form): Valid<UpdatePage>) -> laravel::Result<Redirect> {
+pub async fn update(
+    Authenticated(user): Authenticated<User>,
+    page: Page,
+    Valid(form): Valid<UpdatePage>,
+) -> laravel::Result<Redirect> {
     if page.is_trashed() {
         return Ok(redirect!(edit, &page).with("error", "Restore the page before editing it."));
     }
 
-    let parent_id = parent_for(form.parent_id, Some(page.id)).await?;
-    let slug = slug_for(form.slug.as_deref(), &form.title, parent_id, Some(page.id)).await?;
-    let content = editor::content(form.content)?;
-
-    update!(page {
-        parent_id: parent_id,
-        title: &form.title,
-        slug: &slug,
-        content: &content,
-    })
-    .await?;
+    let page = actions::pages::save(&user, page, form.into()).await?;
 
     Ok(redirect!(edit, &page).with("status", "Page saved."))
 }
@@ -232,6 +249,7 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
         },
     };
 
+    let plugin_panels = meta::panels(user, Kind::Page, page.as_ref().map(|page| page.id)).await?;
     let settings = SiteSettings::load().await?;
     let page = match page {
         Some(page) => Some(EditorPage {
@@ -259,48 +277,9 @@ async fn editor(user: &User, page: Option<Page>) -> laravel::Result<InertiaPage>
             author => user.name.clone(),
             parents => parents,
             urls => urls,
+            plugin_blocks => editor::plugin_blocks().await?,
+            plugin_panels => plugin_panels,
             trash_days => actions::posts::TRASH_DAYS,
         },
     ))
-}
-
-/// The chosen parent, if it's a live page outside the edited page's own branch...
-async fn parent_for(parent_id: Option<u64>, page_id: Option<u64>) -> laravel::Result<Option<u64>> {
-    let Some(parent_id) = parent_id else {
-        return Ok(None);
-    };
-
-    if !actions::pages::may_have_parent(page_id, parent_id).await? {
-        invalid!(parent_id => "Choose a page that isn't this page, one of its subpages or in the trash.");
-    }
-
-    Ok(Some(parent_id))
-}
-
-/// A slug the author typed must be free among the page's siblings; without one, the title's slug gets a numeric suffix when taken...
-async fn slug_for(
-    typed: Option<&str>,
-    title: &str,
-    parent_id: Option<u64>,
-    except: Option<u64>,
-) -> laravel::Result<String> {
-    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
-        return actions::pages::unique_slug(title, parent_id, except).await;
-    };
-
-    let slug = typed.slug();
-
-    if slug.is_empty() {
-        invalid!(slug => "The slug needs at least one letter or number.");
-    }
-
-    if actions::pages::is_reserved(&slug, parent_id) {
-        invalid!(slug => "The site already uses this address; choose another slug or a parent page.");
-    }
-
-    if actions::pages::slug_taken(&slug, parent_id, except).await? {
-        invalid!(slug => "Another page under the same parent already uses this slug.");
-    }
-
-    Ok(slug)
 }

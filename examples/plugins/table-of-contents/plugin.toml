@@ -1,0 +1,34 @@
+name = "Table of contents"
+version = "1.0.0"
+api = 1
+description = "A block with links to a post's headings, and the shortcode [toc] for classic blocks."
+author = "The AnvilPress contributors"
+license = "MIT OR Apache-2.0"
+
+[[block]]
+name = "contents"
+title = "Table of contents"
+description = "Links to the headings of this post or page."
+icon = "list"
+keywords = ["toc", "headings", "outline"]
+
+[[block.field]]
+key = "title"
+label = "Title"
+type = "string"
+default = "Contents"
+max_length = 100
+
+[[block.field]]
+key = "depth"
+label = "Down to heading level"
+type = "select"
+default = "3"
+options = [{ value = "2", label = "H2" }, { value = "3", label = "H3" }, { value = "4", label = "H4" }]
+
+[[shortcode]]
+name = "toc"
+description = "The table of contents: [toc], or [toc title=\"In this post\" depth=2]."
+
+[assets]
+styles = ["table-of-contents.css"]
