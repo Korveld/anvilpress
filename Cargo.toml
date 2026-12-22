@@ -7,10 +7,11 @@ license = "AGPL-3.0-or-later"
 publish = false
 
 # The plugin API's types and the plugin SDK are crates of their own, under MIT OR Apache-2.0, so plugins can use them
-# whatever their license (`LICENSE-EXCEPTION.md`). The fixture plugins the tests build are a workspace of their own.
+# whatever their license (`LICENSE-EXCEPTION.md`). The example plugins and the tests' fixture plugins, which are built for
+# WebAssembly, are workspaces of their own.
 [workspace]
 members = ["crates/*"]
-exclude = ["tests/fixtures/plugins"]
+exclude = ["examples/plugins", "tests/fixtures/plugins"]
 default-members = ["."]
 
 # Keep `app` as the library name when renaming the package.

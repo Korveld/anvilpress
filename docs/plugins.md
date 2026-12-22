@@ -1,6 +1,6 @@
 # Plugins
 
-AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. This guide grows with the plugin system.
+AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. Three [example plugins](../examples/plugins/README.md) show the parts together: `reading-time`, the smallest, `table-of-contents` and `content-stats`.
 
 The manifest, the host functions, the hooks and the shape of their data are a public interface covered by the plugin exception (`LICENSE-EXCEPTION.md`). They change only with a new version of the plugin API, which is now **1**.
 
@@ -98,9 +98,15 @@ options = [{ value = "2", label = "H2" }, { value = "3", label = "H3" }, { value
 
 Icons: `blocks`, `book-open`, `calendar`, `chart-bar`, `clock`, `code`, `file-text`, `gallery-horizontal`, `globe`, `heart`, `info`, `link`, `list`, `list-ordered`, `map-pin`, `megaphone`, `message-square`, `music`, `puzzle`, `quote`, `rss`, `share-2`, `star`, `table`, `tag`, `user`, `video`.
 
-A plugin with blocks exports `render_block`. It gets `{"name", "attrs", "document", "context"}`: which of its blocks, the block's attributes (defaults filled in), the whole document (for a block that shows something of it, such as a table of contents) and where it's rendered (as `content.render`'s context), and answers `{"html": "…"}`, cleaned like hooks' HTML. The SDK's `render_block!(|block| …)` writes the export.
+A plugin with blocks exports `render_block`. It gets `{"name", "attrs", "document", "headings", "context"}`: which of its blocks, the block's attributes (defaults filled in), the whole document (for a block that shows something of it), its [headings](#headings) and where it's rendered (as `content.render`'s context), and answers `{"html": "…"}`, cleaned like hooks' HTML. The SDK's `render_block!(|block| …)` writes the export.
 
 When a post is saved, the attributes of blocks whose plugin is on are checked against their fields: unknown ones are dropped, missing ones take their defaults, wrong values refuse the save. A block whose plugin is off or gone is kept in the post as it is and shows nothing on the site until the plugin is back.
+
+### Headings
+
+AnvilPress gives every heading of a post or a page an `id`: `h-` and its words as a slug, with `-2`, `-3`… when the document has the same heading again. Blocks and shortcodes get them as `headings`, in order: `[{"id": "h-first-steps", "level": 2, "text": "First steps"}, …]`, so a table of contents links to `#h-first-steps`. `text` is plain text: escape it in your HTML. Headings inside classic blocks are there too, with their levels from 1 to 6; headings that plugins add aren't. Take ids from this list rather than working them out from the text.
+
+The preview under a block's form in the editor holds that block alone, so `headings` is empty there.
 
 ## Shortcodes
 
@@ -112,7 +118,7 @@ name = "gallery"                          # lowercase letters, digits and - or _
 description = "A grid of images from the media library."
 ```
 
-`[gallery ids="4,5" columns=3 square]` and `[note]Some **text**[/note]` are written as in WordPress: values in double or single quotes or none, a flag without a value is `""`, and the content runs to the first closing tag. A plugin with shortcodes exports `render_shortcode`, which gets `{"name", "attrs", "content", "document", "context"}` (`content` is the Markdown between the tags as written, or `null`; shortcodes inside it aren't rendered) and answers `{"html": "…"}`. The SDK's `render_shortcode!(|shortcode| …)` writes the export.
+`[gallery ids="4,5" columns=3 square]` and `[note]Some **text**[/note]` are written as in WordPress: values in double or single quotes or none, a flag without a value is `""`, and the content runs to the first closing tag. A plugin with shortcodes exports `render_shortcode`, which gets `{"name", "attrs", "content", "document", "headings", "context"}` (`content` is the Markdown between the tags as written, or `null`; shortcodes inside it aren't rendered) and answers `{"html": "…"}`. The SDK's `render_shortcode!(|shortcode| …)` writes the export.
 
 A shortcode alone in its paragraph replaces the paragraph; one inside text stays inline. Shortcodes in code are text, `[name](url)` stays a link, and `[[name]]` writes `[name]`. A shortcode whose plugin is off, gone or failing stays text as it was written. Two plugins that are on can't handle the same shortcode: the second can't be turned on. A document renders at most 100 shortcodes.
 
@@ -453,7 +459,7 @@ An answer is read up to 4 MB. A call that runs out of time or memory, traps (a p
 
 ## Writing a plugin in Rust
 
-The SDK, `anvilpress-plugin`, writes the exports for you and wraps the host functions. It and `anvilpress-plugin-api`, the crate with the hooks' data it shares with AnvilPress, are under MIT OR Apache-2.0, so your plugin may be under any license (`LICENSE-EXCEPTION.md`). Until they are on crates.io, depend on them from a checkout of AnvilPress by path.
+The SDK, `anvilpress-plugin`, writes the exports for you and wraps the host functions. It and `anvilpress-plugin-api`, the crate with the hooks' data it shares with AnvilPress, are under MIT OR Apache-2.0, so your plugin may be under any license (`LICENSE-EXCEPTION.md`). Until they are on crates.io, depend on them from a checkout of AnvilPress by path. The [example plugins](../examples/plugins/README.md) are a place to start from, under the same licenses.
 
 ```toml
 # Cargo.toml
@@ -506,7 +512,7 @@ action!(post_published, |post| {
 });
 ```
 
-`render_block!(|block| …)` and `render_shortcode!(|shortcode| …)` export the renderers of the plugin's blocks and shortcodes: the handler gets the request (`block.name`, `block.attrs`, `block.document`…) and returns the HTML. `admin_page!(|request| …)` and `admin_action!(|request| …)` do the same for [admin pages](#admin-pages), `dashboard_card!(|request| …)` for [dashboard cards](#dashboard-cards) and `list_column!(|request| …)` for [list columns](#list-columns).
+`render_block!(|block| …)` and `render_shortcode!(|shortcode| …)` export the renderers of the plugin's blocks and shortcodes: the handler gets the request (`block.name`, `block.attrs`, `block.document`, `block.headings`…) and returns the HTML. `admin_page!(|request| …)` and `admin_action!(|request| …)` do the same for [admin pages](#admin-pages), `dashboard_card!(|request| …)` for [dashboard cards](#dashboard-cards) and `list_column!(|request| …)` for [list columns](#list-columns).
 
 `filter!(hook, handler)` and `action!(hook, handler)` take the hook's name with `_` for `.` — the same name as the export, so the two can't differ — and a closure or function. A filter's handler gets the value and its context with their types (`html: String`, `post: Entry`…) and returns the value; an action's handler gets the payload. Any error converts with `?` and fails the call; `reject(field, message)` refuses a `post.saving`, a `page.saving` or an admin page's action.
 

@@ -1,0 +1,16 @@
+.toc {
+    margin-block: 1.5em;
+    padding: 1em 1.25em;
+    border: 1px solid color-mix(in srgb, currentcolor 20%, transparent);
+    border-radius: 0.5rem;
+}
+
+.toc .toc-title {
+    margin: 0 0 0.5em;
+    font-weight: 600;
+}
+
+/* `nav` makes this stronger than a theme's own rule for lists in the content... */
+nav.toc ul {
+    margin-block: 0;
+}

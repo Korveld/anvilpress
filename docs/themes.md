@@ -167,7 +167,7 @@ Archives also receive `term` (the category or tag: `name`, `slug`) and `taxonomy
 
 ### Content blocks
 
-`body` is the post's or page's block document rendered by the core, the same HTML the editor's preview shows. Plugins' blocks and shortcodes add their own markup, styled by their own stylesheets. Style these elements: paragraphs, `h2`–`h4`, `ul` and `ol` (nested), `blockquote` with an optional `cite`, `pre > code` (with a `language-…` class when the author chose one), `hr`, `figure > img` with an optional `figcaption`, and tables (from older posts). Inline text may hold `strong`, `em`, `code`, `a` and `br`.
+`body` is the post's or page's block document rendered by the core, the same HTML the editor's preview shows. Plugins' blocks and shortcodes add their own markup, styled by their own stylesheets. Style these elements: paragraphs, `h2`–`h4` (each with an `id` such as `h-first-steps`, which links and tables of contents lead to: give them a `scroll-margin-top` if your header stays in place), `ul` and `ol` (nested), `blockquote` with an optional `cite`, `pre > code` (with a `language-…` class when the author chose one), `hr`, `figure > img` with an optional `figcaption`, and tables (from older posts). Inline text may hold `strong`, `em`, `code`, `a` and `br`.
 
 ## Functions and filters
 

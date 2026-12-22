@@ -501,7 +501,10 @@ mod tests {
         let source =
             "## Title\n\nSome **bold** and *em* with a [link](https://example.com).\n\n- one\n- two\n\n1. first\n\n---";
 
-        let before = markdown::render(source).replace('\n', "");
+        // Headings have ids now, which Markdown alone doesn't give them...
+        let before = markdown::render(source)
+            .replace('\n', "")
+            .replace("<h2>Title", r#"<h2 id="h-title">Title"#);
         let after = render(&from_markdown(source)).replace('\n', "");
 
         assert_eq!(after, before);

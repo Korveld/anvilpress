@@ -1,6 +1,6 @@
-//! Plugins' parts of a document: their blocks, and shortcodes in classic blocks. `hooks::render_content` asks for them
-//! before it renders the rest (`blocks::render_with`); a block or a shortcode whose plugin is off, gone or failing
-//! shows nothing or stays text, and the rest of the page renders as it would without plugins.
+//! A document's HTML with plugins' parts in it: their blocks, and shortcodes in classic blocks. The core renders its
+//! own blocks first (`blocks::render_blocks`), so plugins can be told the headings and their ids; a block or a
+//! shortcode whose plugin is off, gone or failing shows nothing or stays text, and the rest renders as without plugins.
 //!
 //! Pages also link the stylesheets and scripts of the plugins that showed something on them: rendering records each
 //! plugin it used in the request's context, and `hooks::head` and the `scripts` slot read it.
@@ -12,18 +12,15 @@ use anvilpress_plugin_api::{BlockRequest, RENDER_BLOCK, RENDER_SHORTCODE, Render
 use laravel::context;
 use serde_json::Map;
 
-use super::shortcodes::{self, Piece};
+use super::shortcodes::{self, Piece, Shortcode};
 use super::{InstalledPlugin, Plugins, fields};
-use crate::support::blocks::{Block, Document};
+use crate::support::blocks::{self, Block, Document, Placeholders};
 use crate::support::hooks::{self, catalog};
-use crate::support::markdown;
 
 const USED: &str = "plugins.used";
 
-/// The HTML of the plugins' parts of `document`, by block position: plugin blocks, and classic blocks with
-/// shortcodes. Empty when no plugin is on...
-pub async fn render_parts(document: &Document, rendering: &Rendering) -> laravel::Result<HashMap<usize, String>> {
-    let mut parts = HashMap::new();
+/// The document's HTML, plugins' blocks and shortcodes included...
+pub async fn render(document: &Document, rendering: &Rendering) -> laravel::Result<String> {
     let installed = laravel::resolve::<Plugins>().await?;
     let enabled: Vec<Arc<InstalledPlugin>> = installed
         .installed()
@@ -31,21 +28,38 @@ pub async fn render_parts(document: &Document, rendering: &Rendering) -> laravel
         .filter(|plugin| plugin.is_enabled())
         .collect();
     if enabled.is_empty() {
-        return Ok(parts);
+        return Ok(blocks::render(document));
     }
 
     let shortcode_owner = |name: &str| {
-        enabled
-            .iter()
-            .find(|plugin| {
-                plugin
-                    .manifest
-                    .shortcodes
-                    .iter()
-                    .any(|shortcode| shortcode.name == name)
-            })
-            .cloned()
+        enabled.iter().find(|plugin| {
+            plugin
+                .manifest
+                .shortcodes
+                .iter()
+                .any(|shortcode| shortcode.name == name)
+        })
     };
+
+    let mut placeholders = Placeholders::default();
+    let mut shortcodes = HashMap::new();
+    for (index, block) in document.blocks.iter().enumerate() {
+        let Block::Classic(classic) = block else {
+            continue;
+        };
+        if !classic.markdown.contains('[') {
+            continue;
+        }
+        let pieces = shortcodes::find(&classic.markdown, |name| shortcode_owner(name).is_some());
+        if !pieces.is_empty() {
+            let (markdown, found) = with_tokens(index, &classic.markdown, pieces);
+            placeholders.markdown.insert(index, markdown);
+            placeholders.tokens.extend(found.iter().map(|(token, _)| token.clone()));
+            shortcodes.insert(index, found);
+        }
+    }
+
+    let mut rendered = blocks::render_blocks(document, &placeholders);
     let mut api_document = None;
 
     for (index, block) in document.blocks.iter().enumerate() {
@@ -66,33 +80,52 @@ pub async fn render_parts(document: &Document, rendering: &Rendering) -> laravel
                     name: block.name.clone(),
                     attrs: fields::effective(&declared.fields, &block.attrs),
                     document: document_for(&mut api_document, document)?,
+                    headings: rendered.headings.clone(),
                     context: plugin.rendering(rendering).await?,
                 };
                 if let Some(html) = plugin.render(RENDER_BLOCK, &request).await {
                     used(&plugin.slug);
-                    parts.insert(index, html);
+                    rendered.blocks[index] = html;
                 }
             }
-            Block::Classic(classic) if classic.markdown.contains('[') => {
-                let pieces = shortcodes::find(&classic.markdown, |name| shortcode_owner(name).is_some());
-                if pieces.is_empty() {
-                    continue;
+            Block::Classic(classic) => {
+                for (token, shortcode) in shortcodes.remove(&index).unwrap_or_default() {
+                    let output = match shortcode_owner(&shortcode.name) {
+                        Some(plugin) => {
+                            let request = ShortcodeRequest {
+                                name: shortcode.name.clone(),
+                                attrs: shortcode.attrs.clone(),
+                                content: shortcode.content.clone(),
+                                document: document_for(&mut api_document, document)?,
+                                headings: rendered.headings.clone(),
+                                context: plugin.rendering(rendering).await?,
+                            };
+                            let output = plugin.render(RENDER_SHORTCODE, &request).await;
+                            if output.is_some() {
+                                used(&plugin.slug);
+                            }
+                            output
+                        }
+                        None => None,
+                    };
+                    // A shortcode its plugin couldn't render stays as it was written...
+                    let output = output.unwrap_or_else(|| escape(&classic.markdown[shortcode.span.clone()]));
+                    let html = &mut rendered.blocks[index];
+                    // One alone in its paragraph takes the paragraph's place, so a plugin's block-level HTML isn't
+                    // wrapped in `<p>`...
+                    let paragraph = format!("<p>{token}</p>");
+                    *html = if html.contains(&paragraph) {
+                        html.replace(&paragraph, &output)
+                    } else {
+                        html.replace(&token, &output)
+                    };
                 }
-                let html = render_classic(
-                    &classic.markdown,
-                    &pieces,
-                    &shortcode_owner,
-                    document_for(&mut api_document, document)?,
-                    rendering,
-                )
-                .await?;
-                parts.insert(index, html);
             }
             _ => {}
         }
     }
 
-    Ok(parts)
+    Ok(rendered.into_html())
 }
 
 fn document_for(
@@ -106,72 +139,36 @@ fn document_for(
     Ok(cache.clone().unwrap_or_default())
 }
 
-/// A classic block's Markdown with each shortcode in place: shortcodes become tokens of letters and digits, which
-/// Markdown leaves as they are, and the tokens become the plugins' HTML afterwards. A shortcode alone in its paragraph
-/// takes the paragraph's place, so a plugin's block-level HTML isn't wrapped in `<p>`.
-async fn render_classic(
-    source: &str,
-    pieces: &[Piece],
-    owner: &impl Fn(&str) -> Option<Arc<InstalledPlugin>>,
-    document: anvilpress_plugin_api::Document,
-    rendering: &Rendering,
-) -> laravel::Result<String> {
+/// A classic block's Markdown with a token of letters and digits in place of each shortcode, which Markdown leaves as
+/// it is until the plugin's HTML takes its place...
+fn with_tokens(block: usize, source: &str, pieces: Vec<Piece>) -> (String, Vec<(String, Shortcode)>) {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_nanos())
         .unwrap_or_default();
     let mut markdown = String::with_capacity(source.len());
-    let mut replacements = Vec::new();
+    let mut shortcodes = Vec::new();
     let mut last = 0;
 
-    for (number, piece) in pieces.iter().enumerate() {
+    for (number, piece) in pieces.into_iter().enumerate() {
         match piece {
             Piece::Escaped { span, text } => {
                 markdown.push_str(&source[last..span.start]);
-                markdown.push_str(text);
+                markdown.push_str(&text);
                 last = span.end;
             }
             Piece::Shortcode(shortcode) => {
                 markdown.push_str(&source[last..shortcode.span.start]);
-                let token = format!("ANVILPRESS{nonce:x}SHORTCODE{number}END");
+                let token = format!("ANVILPRESS{nonce:x}BLOCK{block}SHORTCODE{number}END");
                 markdown.push_str(&token);
-                replacements.push((token, shortcode));
                 last = shortcode.span.end;
+                shortcodes.push((token, shortcode));
             }
         }
     }
     markdown.push_str(&source[last..]);
 
-    let mut html = markdown::render(&markdown);
-    for (token, shortcode) in replacements {
-        let rendered = match owner(&shortcode.name) {
-            Some(plugin) => {
-                let request = ShortcodeRequest {
-                    name: shortcode.name.clone(),
-                    attrs: shortcode.attrs.clone(),
-                    content: shortcode.content.clone(),
-                    document: document.clone(),
-                    context: plugin.rendering(rendering).await?,
-                };
-                let output = plugin.render(RENDER_SHORTCODE, &request).await;
-                if output.is_some() {
-                    used(&plugin.slug);
-                }
-                output
-            }
-            None => None,
-        };
-        // A shortcode its plugin couldn't render stays as it was written...
-        let output = rendered.unwrap_or_else(|| escape(&source[shortcode.span.clone()]));
-        let paragraph = format!("<p>{token}</p>");
-        html = if html.contains(&paragraph) {
-            html.replace(&paragraph, &output)
-        } else {
-            html.replace(&token, &output)
-        };
-    }
-
-    Ok(html)
+    (markdown, shortcodes)
 }
 
 fn escape(text: &str) -> String {

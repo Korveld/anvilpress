@@ -54,6 +54,7 @@ jobs:
               run: |
                   cargo fmt --all --check
                   cargo fmt --all --check --manifest-path tests/fixtures/plugins/Cargo.toml
+                  cargo fmt --all --check --manifest-path examples/plugins/Cargo.toml
 
             - name: Lint
               run: cargo clippy --all-targets -- -D warnings
@@ -62,6 +63,10 @@ jobs:
             - name: Lint the plugin SDK
               run: cargo clippy -p anvilpress-plugin-api -p anvilpress-plugin --target wasm32-unknown-unknown -- -D warnings
 
+            - name: Lint the example plugins
+              run: cargo clippy --locked --manifest-path examples/plugins/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+
+            # Also builds the fixture and example plugins and installs them (tests/plugins.rs, tests/example_plugins.rs)...
             - name: Test
               run: cargo test
 

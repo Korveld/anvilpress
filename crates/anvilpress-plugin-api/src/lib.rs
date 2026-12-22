@@ -209,6 +209,17 @@ pub const RENDER_BLOCK: &str = "render_block";
 /// The function a plugin exports to render its shortcodes...
 pub const RENDER_SHORTCODE: &str = "render_shortcode";
 
+/// A heading of a rendered document, and the `id` it has on the page: a link to `#{id}` leads to it. Headings in
+/// classic blocks are here too, which a [`Document`] holds only as Markdown.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub id: String,
+    /// 1 to 6; blocks' headings are 2 to 4, and only a classic block may hold the rest...
+    pub level: u8,
+    /// Its words, without markup...
+    pub text: String,
+}
+
 /// What `render_block` gets: one of the plugin's blocks in a document being rendered. `attrs` are the block's
 /// attributes as its fields declare them, defaults filled in.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -217,6 +228,9 @@ pub struct BlockRequest {
     pub attrs: serde_json::Map<String, serde_json::Value>,
     /// The whole document the block is in, for blocks that show something of it (a table of contents)...
     pub document: Document,
+    /// The document's headings in order, by their ids on the page...
+    #[serde(default)]
+    pub headings: Vec<Anchor>,
     pub context: Rendering,
 }
 
@@ -229,6 +243,9 @@ pub struct ShortcodeRequest {
     pub attrs: BTreeMap<String, String>,
     pub content: Option<String>,
     pub document: Document,
+    /// The document's headings in order, by their ids on the page...
+    #[serde(default)]
+    pub headings: Vec<Anchor>,
     pub context: Rendering,
 }
 

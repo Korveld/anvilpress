@@ -1,0 +1,12 @@
+# Example plugins: each folder is one plugin, built for wasm32-unknown-unknown (README.md). A workspace of its own: they
+# aren't part of AnvilPress and never link with it.
+[workspace]
+members = ["content-stats", "reading-time", "table-of-contents"]
+resolver = "3"
+
+# A smaller module loads and compiles faster...
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

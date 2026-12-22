@@ -26,7 +26,7 @@
 
 pub use anvilpress_plugin_api as api;
 pub use anvilpress_plugin_api::{
-    API_VERSION, Block, BlockRequest, Destination, Document, Entry, Excerpting, Kind, MediaFile, Meta, MetaTag,
+    API_VERSION, Anchor, Block, BlockRequest, Destination, Document, Entry, Excerpting, Kind, MediaFile, Meta, MetaTag,
     PageDraft, PluginBlock, PostDraft, PublicPage, Rejection, Rendering, Saving, ShortcodeRequest, Status, admin,
     hooks,
 };

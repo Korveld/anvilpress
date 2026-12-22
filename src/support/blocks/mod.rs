@@ -9,11 +9,12 @@ use laravel::db;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod anchors;
 mod from_markdown;
 mod render;
 
 pub use from_markdown::from_markdown;
-pub use render::{render, render_with, to_plain_text};
+pub use render::{Placeholders, Rendered, render, render_blocks, to_plain_text};
 
 /// The version of the document format; it changes only with a migration of the stored documents.
 pub const VERSION: u32 = 1;

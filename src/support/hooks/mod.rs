@@ -29,7 +29,7 @@ use catalog::{ContentRender, Entry, Excerpting, HeadMeta, Meta, PostExcerpt, Pub
 
 use crate::models::Post;
 use crate::models::shorten;
-use crate::support::blocks::{self, Document};
+use crate::support::blocks::Document;
 use crate::support::plugins::content;
 
 pub use anvilpress_plugin_api::{API_VERSION, Action, Filter, Rejection};
@@ -353,11 +353,11 @@ pub fn template_hook(state: &State, name: &str) -> TemplateValue {
 
 /// A document's HTML through `content.render`: the one way content reaches the site, the feed and the preview...
 pub async fn render_content(document: &Document, rendering: &Rendering) -> laravel::Result<String> {
-    let parts = content::render_parts(document, rendering).await?;
+    let html = content::render(document, rendering).await?;
     let hooks = laravel::resolve::<Hooks>().await?;
     content::used_by_owners(&hooks.owners(ContentRender::NAME));
 
-    apply_html::<ContentRender>(blocks::render_with(document, &parts), rendering).await
+    apply_html::<ContentRender>(html, rendering).await
 }
 
 /// The slots around an entry's content, gathered only when a handler is there to fill them...

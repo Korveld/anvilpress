@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
-use super::{Block, Document, Inline, ListItem, escape, inline_html, is_image_url};
+use anvilpress_plugin_api::Anchor;
+
+use super::{Block, Document, Inline, ListItem, anchors, escape, inline_html, is_image_url};
 use crate::support::markdown;
 
 /// The text is cleaned again here, not only when saved: documents also come from migrations and older versions.
@@ -12,28 +14,70 @@ static RENDERED_INLINE: LazyLock<ammonia::Builder<'static>> =
 static NO_TAGS: LazyLock<ammonia::Builder<'static>> = LazyLock::new(ammonia::Builder::empty);
 
 /// The document as HTML for the site and the editor's preview. Empty paragraphs and headings are left out, and so
-/// are plugin blocks, which only [`render_with`] can show.
+/// are plugin blocks, which only plugins can show (`plugins::content`).
 pub fn render(document: &Document) -> String {
-    render_with(document, &HashMap::new())
+    render_blocks(document, &Placeholders::default()).into_html()
 }
 
-/// The document as HTML, with the HTML in `rendered` in place of the blocks at those positions: plugin blocks and
-/// classic blocks with shortcodes, which plugins render (`hooks::render_content`) and which must already be clean.
-pub fn render_with(document: &Document, rendered: &HashMap<usize, String>) -> String {
-    let mut html = String::new();
+/// Markdown to render in place of some classic blocks' own, with a token where each shortcode was: plugins' HTML
+/// takes the tokens' places afterwards, and headings' ids and texts leave them out...
+#[derive(Default)]
+pub struct Placeholders {
+    pub markdown: HashMap<usize, String>,
+    pub tokens: Vec<String>,
+}
+
+/// A document rendered block by block, for plugins to fill in their parts...
+pub struct Rendered {
+    /// The HTML of the block at each position; empty for one that shows nothing...
+    pub blocks: Vec<String>,
+    /// Every heading, those in classic blocks too, by the id it has on the page...
+    pub headings: Vec<Anchor>,
+}
+
+impl Rendered {
+    pub fn into_html(self) -> String {
+        let mut html = String::new();
+        for block in &self.blocks {
+            let block = block.trim_end();
+            if !block.is_empty() {
+                html.push_str(block);
+                html.push('\n');
+            }
+        }
+
+        html
+    }
+}
+
+pub fn render_blocks(document: &Document, placeholders: &Placeholders) -> Rendered {
+    let mut ids = anchors::Ids::default();
+    let mut headings = Vec::new();
+    let mut blocks = Vec::with_capacity(document.blocks.len());
 
     for (index, block) in document.blocks.iter().enumerate() {
-        let start = html.len();
-        match rendered.get(&index) {
-            Some(output) => html.push_str(output.trim_end()),
-            None => render_block(block, &mut html),
+        let mut html = String::new();
+        match (block, placeholders.markdown.get(&index)) {
+            (Block::Classic(_), Some(source)) => html.push_str(&markdown::render(source)),
+            _ => render_block(block, &mut html),
         }
-        if html.len() > start {
-            html.push('\n');
+        if matches!(block, Block::Heading(_) | Block::Classic(_)) {
+            let (anchored, found) = anchors::add(&html, &mut ids, |heading| {
+                let mut text = words(heading);
+                for token in &placeholders.tokens {
+                    if text.contains(token) {
+                        text = text.replace(token, "");
+                    }
+                }
+                text.split_whitespace().collect::<Vec<_>>().join(" ")
+            });
+            html = anchored;
+            headings.extend(found);
         }
+        blocks.push(html);
     }
 
-    html
+    Rendered { blocks, headings }
 }
 
 fn render_block(block: &Block, html: &mut String) {
@@ -138,10 +182,13 @@ fn push_words(text: &mut String, words: &str) {
 
 /// Cleaning gives the text one known serialization, whose only entities are these four.
 fn plain(text: &Inline) -> String {
-    let html = super::INLINE_HTML.clean(text.as_str()).to_string().replace("<br>", " ");
+    words(&super::INLINE_HTML.clean(text.as_str()).to_string())
+}
 
+/// The words of clean HTML...
+fn words(html: &str) -> String {
     NO_TAGS
-        .clean(&html)
+        .clean(&html.replace("<br>", " "))
         .to_string()
         .replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -152,7 +199,7 @@ fn plain(text: &Inline) -> String {
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use super::{render, to_plain_text};
+    use super::{Placeholders, render, render_blocks, to_plain_text};
 
     fn document(blocks: Vec<Block>) -> Document {
         Document {
@@ -201,11 +248,88 @@ mod tests {
 
         assert_eq!(
             html,
-            "<h2>Title</h2>\n\
+            "<h2 id=\"h-title\">Title</h2>\n\
              <p>Some <strong>bold</strong>, <em>em</em> and <code>code</code>.<br>Next line</p>\n\
              <blockquote><p>Words</p><cite>Someone</cite></blockquote>\n\
              <blockquote><p>Unsigned</p></blockquote>\n\
              <hr>\n"
+        );
+    }
+
+    #[test]
+    fn headings_have_ids_of_their_own() {
+        let heading = |level: u8, html: &str| {
+            Block::Heading(Heading {
+                level,
+                text: text(html),
+            })
+        };
+        let classic = |markdown: &str| {
+            Block::Classic(Classic {
+                markdown: markdown.into(),
+            })
+        };
+        let document = document(vec![
+            heading(2, "Tom &amp; <em>Jerry</em>"),
+            heading(3, "О нас"),
+            heading(3, "О нас"),
+            heading(4, "?!"),
+            classic(
+                "# О нас\n\nText\n\n## See TOKEN `code`\n\n## TOKEN\n\n\
+                 <h3 title=\"a > <h2> b\" id=\"content\" onclick=\"x()\">Raw</h3>\n\n`<h2>text</h2>`",
+            ),
+            heading(2, "h 2"),
+        ]);
+        let rendered = render_blocks(
+            &document,
+            &Placeholders {
+                markdown: Default::default(),
+                tokens: vec!["TOKEN".into()],
+            },
+        );
+
+        let headings: Vec<_> = rendered
+            .headings
+            .iter()
+            .map(|heading| (heading.id.as_str(), heading.level, heading.text.as_str()))
+            .collect();
+        let html = rendered.blocks.join("\n");
+        assert_eq!(
+            headings,
+            [
+                ("h-tom-jerry", 2, "Tom & Jerry"),
+                ("h-о-нас", 3, "О нас"),
+                ("h-о-нас-2", 3, "О нас"),
+                ("h-section", 4, "?!"),
+                ("h-о-нас-3", 1, "О нас"),
+                ("h-see-code", 2, "See code"),
+                ("h-raw", 3, "Raw"),
+                ("h-h-2", 2, "h 2"),
+            ]
+        );
+
+        for (id, level, _) in headings {
+            assert_eq!(
+                html.matches(&format!(r#"<h{level} id="{id}""#)).count(),
+                1,
+                "{id}: {html}"
+            );
+        }
+        assert_eq!(html.matches(" id=").count(), 8, "{html}");
+        assert!(html.contains("<h2>TOKEN</h2>"), "{html}");
+        assert!(!html.contains("onclick"), "{html}");
+    }
+
+    #[test]
+    fn long_headings_have_shorter_ids() {
+        let html = render(&document(vec![Block::Heading(Heading {
+            level: 2,
+            text: text(&"word ".repeat(100)),
+        })]));
+
+        assert!(
+            html.starts_with(&format!("<h2 id=\"h-{}word\">", "word-".repeat(15))),
+            "{html}"
         );
     }
 
@@ -353,7 +477,7 @@ mod tests {
         assert!(!html.contains("<iframe"), "{html}");
         assert!(!html.contains("<style"), "{html}");
         assert!(!html.contains("<h1>"), "{html}");
-        assert!(html.contains("<h2>big</h2>"), "{html}");
+        assert!(html.contains(r#"<h2 id="h-big">big</h2>"#), "{html}");
         assert!(html.contains(r#"alt="&quot; onerror=&quot;alert(1)""#), "{html}");
         assert!(html.contains(r#"class="language-&quot;&gt;&lt;script&gt;""#), "{html}");
     }
