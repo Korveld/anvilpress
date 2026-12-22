@@ -4,7 +4,7 @@
 {% block title %}Edit {{ taxonomy.one }}: {{ term.name }}{% endblock %}
 
 {% block breadcrumbs %}
-    <a href="{{ route(taxonomy.name ~ "::index") }}" class="hover:text-fg">{{ taxonomy.title }}</a>
+    <a href="{{ route("admin::" ~ taxonomy.name ~ "::index") }}" class="hover:text-fg">{{ taxonomy.title }}</a>
     <span class="mx-1.5 text-fg-muted">/</span>
     <span class="text-fg" aria-current="page">{{ term.name }}</span>
 {% endblock %}
@@ -12,14 +12,14 @@
 {% block content %}
     <div class="max-w-xl space-y-6">
         {% call ui.card("Edit " ~ taxonomy.one) %}
-            <form method="POST" action="{{ route(taxonomy.name ~ "::update", term) }}" class="space-y-4">
+            <form method="POST" action="{{ route("admin::" ~ taxonomy.name ~ "::update", term) }}" class="space-y-4">
                 {{ csrf_field() }}
                 <input type="hidden" name="_method" value="PUT">
                 {{ ui.input("name", "Name", value=term.name, attrs={"required": true, "maxlength": 100}) }}
                 {{ ui.input("slug", "Slug", value=term.slug, hint="Changing it changes the " ~ taxonomy.one ~ "'s address. Leave empty to make one from the name.", attrs={"maxlength": 255}) }}
                 <div class="flex gap-2">
                     {{ ui.button("Save", attrs={"type": "submit"}) }}
-                    {{ ui.button("Cancel", "secondary", href=route(taxonomy.name ~ "::index")) }}
+                    {{ ui.button("Cancel", "secondary", href=route("admin::" ~ taxonomy.name ~ "::index")) }}
                 </div>
             </form>
         {% endcall %}
@@ -30,7 +30,7 @@
                     {%- if posts == 1 %}1 post uses this {{ taxonomy.one }}.{% elif posts %}{{ posts }} posts use this {{ taxonomy.one }}.{% else %}No posts use this {{ taxonomy.one }}.{% endif %}
                     Deleting it removes it from posts; the posts themselves stay.
                 </p>
-                {{ ui.confirm("Delete “" ~ term.name ~ "”?", "Posts keep everything else. This can't be undone.", action=route(taxonomy.name ~ "::destroy", term)) }}
+                {{ ui.confirm("Delete “" ~ term.name ~ "”?", "Posts keep everything else. This can't be undone.", action=route("admin::" ~ taxonomy.name ~ "::destroy", term)) }}
             </div>
         {% endcall %}
     </div>

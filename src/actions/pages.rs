@@ -1,10 +1,167 @@
 use std::collections::{HashMap, HashSet};
 
-use laravel::model::update;
+use laravel::db;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
+use laravel::validation::invalid;
+use serde_json::Value;
 
-use crate::models::{Page, RESERVED_SLUGS, Status};
+use crate::actions::{documents, post_meta};
+use crate::models::{Page, RESERVED_SLUGS, Status, User};
+use crate::support::blocks::Document;
+use crate::support::hooks::{
+    self,
+    catalog::{self, Kind, Meta, PageDraft, PageSaving, Saving},
+};
+use crate::support::plugins::meta;
+
+/// What a page is saved with, from the editor or the API; a part that's none is empty or, for the slug, made from the
+/// title...
+#[derive(Debug, Default)]
+pub struct PageFields {
+    pub title: String,
+    pub slug: Option<String>,
+    pub content: Option<Value>,
+    /// What plugins' panels hold, by plugin and field (`plugins::meta`); fields left out stay as they are...
+    pub meta: Option<Value>,
+    pub parent_id: Option<u64>,
+}
+
+/// Creates a draft by `user`...
+pub async fn create(user: &User, fields: PageFields) -> laravel::Result<Page> {
+    let parent_id = parent_for(fields.parent_id, None).await?;
+    let meta = meta::check(user, Kind::Page, None, fields.meta).await?;
+    let (draft, content) = drafted(
+        &fields.title,
+        fields.slug,
+        fields.content,
+        None,
+        user.id,
+        parent_id,
+        meta.saved,
+    )
+    .await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, parent_id, None).await?;
+
+    db::transaction(async |_| {
+        let page = create!(Page {
+            author: user,
+            parent_id: parent_id,
+            title: &draft.title,
+            slug: &slug,
+            content: &content,
+        })
+        .await?;
+        post_meta::store(Kind::Page, page.id, &meta.changes).await?;
+
+        Ok(page)
+    })
+    .await
+}
+
+/// Saves the page as `user` left it...
+pub async fn save(user: &User, mut page: Page, fields: PageFields) -> laravel::Result<Page> {
+    let parent_id = parent_for(fields.parent_id, Some(page.id)).await?;
+    let meta = meta::check(user, Kind::Page, Some(page.id), fields.meta).await?;
+    let (draft, content) = drafted(
+        &fields.title,
+        fields.slug,
+        fields.content,
+        Some(page.id),
+        page.author_id,
+        parent_id,
+        meta.saved,
+    )
+    .await?;
+    let slug = slug_for(draft.slug.as_deref(), &draft.title, parent_id, Some(page.id)).await?;
+
+    let before = page.updated_at;
+    db::transaction(async |_| {
+        update!(page {
+            parent_id: parent_id,
+            title: &draft.title,
+            slug: &slug,
+            content: &content,
+        })
+        .await?;
+        post_meta::save_for_page(&mut page, before, &meta.changes).await
+    })
+    .await?;
+
+    Ok(page)
+}
+
+/// What was sent, checked, then passed through the `page.saving` filter, which may change it or refuse it...
+async fn drafted(
+    title: &str,
+    slug: Option<String>,
+    content: Option<serde_json::Value>,
+    id: Option<u64>,
+    author_id: u64,
+    parent_id: Option<u64>,
+    meta: Meta,
+) -> laravel::Result<(PageDraft, Document)> {
+    let draft = PageDraft {
+        title: title.to_owned(),
+        slug,
+        content: catalog::document(&documents::checked(content).await?)?,
+    };
+    let saving = Saving {
+        id,
+        author_id,
+        parent_id,
+        meta,
+    };
+
+    let draft = hooks::apply::<PageSaving>(draft, &saving).await?;
+    // Handlers' documents were checked as they came; this is the one to store...
+    match catalog::checked_document(&draft.content) {
+        Ok(content) => Ok((draft, content)),
+        Err(error) => invalid!(content => error),
+    }
+}
+
+/// The chosen parent, if it's a live page outside the edited page's own branch...
+async fn parent_for(parent_id: Option<u64>, page_id: Option<u64>) -> laravel::Result<Option<u64>> {
+    let Some(parent_id) = parent_id else {
+        return Ok(None);
+    };
+
+    if !may_have_parent(page_id, parent_id).await? {
+        invalid!(parent_id => "Choose a page that isn't this page, one of its subpages or in the trash.");
+    }
+
+    Ok(Some(parent_id))
+}
+
+/// A slug the author typed must be free among the page's siblings; without one, the title's slug gets a numeric suffix when taken...
+async fn slug_for(
+    typed: Option<&str>,
+    title: &str,
+    parent_id: Option<u64>,
+    except: Option<u64>,
+) -> laravel::Result<String> {
+    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
+        return unique_slug(title, parent_id, except).await;
+    };
+
+    let slug = typed.slug();
+
+    if slug.is_empty() {
+        invalid!(slug => "The slug needs at least one letter or number.");
+    }
+
+    if is_reserved(&slug, parent_id) {
+        invalid!(slug => "The site already uses this address; choose another slug or a parent page.");
+    }
+
+    if slug_taken(&slug, parent_id, except).await? {
+        invalid!(slug => "Another page under the same parent already uses this slug.");
+    }
+
+    Ok(slug)
+}
 
 /// Turns `source` into a slug no sibling uses, adding `-2`, `-3`, … when it's taken or reserved by a route...
 pub async fn unique_slug(source: &str, parent_id: Option<u64>, except: Option<u64>) -> laravel::Result<String> {

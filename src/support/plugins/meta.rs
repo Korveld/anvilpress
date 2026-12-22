@@ -201,6 +201,32 @@ pub async fn panels(user: &User, kind: Kind, id: Option<u64>) -> laravel::Result
     Ok(panels)
 }
 
+/// What the panels `user` gets hold for the posts or pages with `ids`, by plugin and field, for the API...
+pub async fn shown_to(user: &User, kind: Kind, ids: &[u64]) -> laravel::Result<HashMap<u64, Meta>> {
+    let role = Role::from(user.role);
+    let mut shown: HashMap<u64, Meta> = ids.iter().map(|id| (*id, Meta::new())).collect();
+
+    for plugin in enabled().await? {
+        let fields: Vec<Field> = plugin
+            .manifest
+            .panels
+            .iter()
+            .filter(|panel| panel.on.contains(&kind) && role >= panel.role)
+            .flat_map(|panel| panel.fields.iter().cloned())
+            .collect();
+        if fields.is_empty() || ids.is_empty() {
+            continue;
+        }
+        let mut stored = stored(&plugin.slug, kind, ids).await?;
+        for (id, meta) in &mut shown {
+            let values = fields::effective(&fields, &stored.remove(id).unwrap_or_default());
+            meta.insert(plugin.slug.clone(), Value::Object(values));
+        }
+    }
+
+    Ok(shown)
+}
+
 /// Checks what the editor sent for the panels, `{plugin: {key: value}}`, against the fields they declare; a wrong
 /// value fails `meta.{plugin}.{key}`. What isn't in a panel `user` gets is left as it is, and so is a field that
 /// wasn't sent, as when its plugin was turned on after the editor was opened.

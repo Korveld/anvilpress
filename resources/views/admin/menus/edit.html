@@ -27,7 +27,7 @@
 {% block title %}Edit menu: {{ menu.name }}{% endblock %}
 
 {% block breadcrumbs %}
-    <a href="{{ route("menus::index") }}" class="hover:text-fg">Menus</a>
+    <a href="{{ route("admin::menus::index") }}" class="hover:text-fg">Menus</a>
     <span class="mx-1.5 text-fg-muted">/</span>
     <span class="text-fg" aria-current="page">{{ menu.name }}</span>
 {% endblock %}
@@ -57,7 +57,7 @@
             </details>
         </section>
 
-        <form method="POST" action="{{ route("menus::update", menu) }}" class="min-w-0 space-y-6">
+        <form method="POST" action="{{ route("admin::menus::update", menu) }}" class="min-w-0 space-y-6">
             {{ csrf_field() }}
             <input type="hidden" name="_method" value="PUT">
             <input type="hidden" name="items" x-bind:value="json">
@@ -130,7 +130,7 @@
         {% call ui.card("Delete menu") %}
             <div class="space-y-4">
                 <p class="text-sm text-fg-secondary">The menu and its items go; the pages and posts it links to stay.</p>
-                {{ ui.confirm("Delete “" ~ menu.name ~ "”?", "This can't be undone.", action=route("menus::destroy", menu)) }}
+                {{ ui.confirm("Delete “" ~ menu.name ~ "”?", "This can't be undone.", action=route("admin::menus::destroy", menu)) }}
             </div>
         {% endcall %}
     </div>

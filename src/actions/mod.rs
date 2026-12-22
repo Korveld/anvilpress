@@ -1,3 +1,4 @@
+pub mod documents;
 pub mod media;
 pub mod menus;
 pub mod pages;

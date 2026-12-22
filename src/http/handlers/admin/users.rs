@@ -7,6 +7,7 @@ use laravel::view::View;
 use serde::Serialize;
 
 use crate::actions;
+use crate::http::handlers::admin::api_tokens;
 use crate::models::{Role, User, UserPolicy};
 
 #[laravel::query]
@@ -136,6 +137,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, target: User) -> lar
         .map(|heir| (heir.id.to_string(), format!("{} ({})", heir.name, heir.email)))
         .collect();
     let is_self = user.id == target.id;
+    let api_tokens = api_tokens::of(&target).await?;
 
     Ok(view(
         "admin.users.form",
@@ -148,6 +150,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, target: User) -> lar
             authored,
             heirs,
             is_self,
+            api_tokens,
         },
     ))
 }

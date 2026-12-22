@@ -1,4 +1,6 @@
+use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
 use crate::models::{Category, Tag};
 use crate::support::like;
@@ -70,4 +72,98 @@ fn base_slug(source: &str, fallback: &str) -> String {
         slug if slug.is_empty() => fallback.to_owned(),
         slug => slug,
     }
+}
+
+pub async fn create_category(name: &str, slug: Option<&str>) -> laravel::Result<Category> {
+    if category_name_taken(name, None).await? {
+        invalid!(name => "Another category already has this name.");
+    }
+    let slug = category_slug(slug, name, None).await?;
+
+    create!(Category {
+        name: name,
+        slug: &slug,
+    })
+    .await
+}
+
+pub async fn save_category(mut category: Category, name: &str, slug: Option<&str>) -> laravel::Result<Category> {
+    if category_name_taken(name, Some(category.id)).await? {
+        invalid!(name => "Another category already has this name.");
+    }
+    let slug = category_slug(slug, name, Some(category.id)).await?;
+
+    update!(category {
+        name: name,
+        slug: &slug,
+    })
+    .await?;
+
+    Ok(category)
+}
+
+/// A slug someone typed must be free; without one, the name's slug gets a numeric suffix when taken...
+async fn category_slug(typed: Option<&str>, name: &str, except: Option<u64>) -> laravel::Result<String> {
+    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
+        return unique_category_slug(name, except).await;
+    };
+
+    let slug = typed.slug();
+
+    if slug.is_empty() {
+        invalid!(slug => "The slug needs at least one letter or number.");
+    }
+
+    if category_slug_taken(&slug, except).await? {
+        invalid!(slug => "Another category already uses this slug.");
+    }
+
+    Ok(slug)
+}
+
+pub async fn create_tag(name: &str, slug: Option<&str>) -> laravel::Result<Tag> {
+    if tag_name_taken(name, None).await? {
+        invalid!(name => "Another tag already has this name.");
+    }
+    let slug = tag_slug(slug, name, None).await?;
+
+    create!(Tag {
+        name: name,
+        slug: &slug,
+    })
+    .await
+}
+
+pub async fn save_tag(mut tag: Tag, name: &str, slug: Option<&str>) -> laravel::Result<Tag> {
+    if tag_name_taken(name, Some(tag.id)).await? {
+        invalid!(name => "Another tag already has this name.");
+    }
+    let slug = tag_slug(slug, name, Some(tag.id)).await?;
+
+    update!(tag {
+        name: name,
+        slug: &slug,
+    })
+    .await?;
+
+    Ok(tag)
+}
+
+/// A slug someone typed must be free; without one, the name's slug gets a numeric suffix when taken...
+async fn tag_slug(typed: Option<&str>, name: &str, except: Option<u64>) -> laravel::Result<String> {
+    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
+        return unique_tag_slug(name, except).await;
+    };
+
+    let slug = typed.slug();
+
+    if slug.is_empty() {
+        invalid!(slug => "The slug needs at least one letter or number.");
+    }
+
+    if tag_slug_taken(&slug, except).await? {
+        invalid!(slug => "Another tag already uses this slug.");
+    }
+
+    Ok(slug)
 }

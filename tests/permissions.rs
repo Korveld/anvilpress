@@ -2,7 +2,7 @@
 //! author, an editor and an admin get from it. The objects in the addresses belong to someone else, so an author's
 //! row says what they may do to other people's things. A route added later fails the test until it has its row.
 
-use app::models::{Category, Media, MediaFolder, Menu, Page, Post, Role, Tag, User};
+use app::models::{ApiToken, Category, Media, MediaFolder, Menu, Page, Post, Role, Tag, TokenAccess, User};
 use app::support::blocks;
 use app::support::plugins::Plugins;
 use laravel::storage;
@@ -42,6 +42,9 @@ const TABLE: &[(&str, &str, [Outcome; 4])] = &[
     ("DELETE", "/admin/profile/two-factor", [SignIn, Yes, Yes, Yes]),
     ("POST", "/admin/profile/two-factor/confirmation", [SignIn, Yes, Yes, Yes]),
     ("POST", "/admin/profile/two-factor/recovery-codes", [SignIn, Yes, Yes, Yes]),
+    ("GET", "/admin/profile/api-tokens", [SignIn, Yes, Yes, Yes]),
+    ("POST", "/admin/profile/api-tokens", [SignIn, Yes, Yes, Yes]),
+    ("DELETE", "/admin/api-tokens/{api_token}", [SignIn, No, No, Yes]),
     ("GET", "/admin/settings", [SignIn, No, No, Yes]),
     ("PUT", "/admin/settings", [SignIn, No, No, Yes]),
     ("GET", "/admin/settings/reading", [SignIn, No, No, Yes]),
@@ -133,6 +136,7 @@ struct Things {
     menu: Menu,
     media: Media,
     folder: MediaFolder,
+    api_token: ApiToken,
     user: User,
 }
 
@@ -158,6 +162,7 @@ impl Things {
             menu: Menu::factory().create().await?,
             media: Media::factory().for_(Media::author, &owner).create().await?,
             folder: MediaFolder::factory().create().await?,
+            api_token: ApiToken::issue(&owner, "Theirs", TokenAccess::Read, None).await?.0,
             user: owner,
         })
     }
@@ -175,6 +180,7 @@ impl Things {
             .replace("{menu}", &self.menu.id.to_string())
             .replace("{media}", &self.media.id.to_string())
             .replace("{media_folder}", &self.folder.id.to_string())
+            .replace("{api_token}", &self.api_token.id.to_string())
             .replace("{user}", &self.user.id.to_string())
             .replace("{theme}", "anvil")
             .replace("{plugin}", "greeter")

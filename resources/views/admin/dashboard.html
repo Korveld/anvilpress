@@ -3,7 +3,7 @@
 
 {% block title %}Dashboard{% endblock %}
 
-{% block actions %}{% call ui.button(href=route("posts::create")) %}{{ icon("plus") }}New post{% endcall %}{% endblock %}
+{% block actions %}{% call ui.button(href=route("admin::posts::create")) %}{{ icon("plus") }}New post{% endcall %}{% endblock %}
 
 {% block content %}
     {%- if mine_only %}<p class="text-sm text-fg-secondary">Counts and changes below are your own posts.</p>{% endif %}
@@ -13,7 +13,7 @@
             {{ ui.badge("+" ~ stats.published_this_week ~ " this week", "success" if stats.published_this_week else "neutral") }}
         {% endcall %}
         {% call ui.stat("Drafts", stats.drafts) %}
-            <a href="{{ route("posts::index") }}?status=draft" class="text-xs font-medium text-accent-fg hover:underline">Open drafts</a>
+            <a href="{{ route("admin::posts::index") }}?status=draft" class="text-xs font-medium text-accent-fg hover:underline">Open drafts</a>
         {% endcall %}
         {% call ui.stat("Scheduled", stats.scheduled) %}
             {%- if stats.next_scheduled %}
@@ -23,7 +23,7 @@
             {%- endif %}
         {% endcall %}
         {% call ui.stat("Media", media.bytes|file_size) %}
-            <p class="text-xs text-fg-secondary">{{ media.files }} {{ "file" if media.files == 1 else "files" }} in the <a href="{{ route("media::index") }}" class="font-medium text-accent-fg hover:underline">library</a></p>
+            <p class="text-xs text-fg-secondary">{{ media.files }} {{ "file" if media.files == 1 else "files" }} in the <a href="{{ route("admin::media::index") }}" class="font-medium text-accent-fg hover:underline">library</a></p>
         {% endcall %}
     </div>
 
@@ -44,7 +44,7 @@
                 {% endcall %}
             {%- else %}
                 <div class="rounded-xl border border-dashed border-line-strong px-6 py-12 text-center">
-                    <p class="text-sm text-fg-secondary">Nothing written yet. <a href="{{ route("posts::create") }}" class="font-medium text-accent-fg hover:underline">Start a post</a>.</p>
+                    <p class="text-sm text-fg-secondary">Nothing written yet. <a href="{{ route("admin::posts::create") }}" class="font-medium text-accent-fg hover:underline">Start a post</a>.</p>
                 </div>
             {%- endif %}
         </section>

@@ -57,7 +57,7 @@ impl Area {
             Area::Terms => &["category.", "tag."],
             Area::Media => &["media.", "media_folder."],
             Area::Menus => &["menu."],
-            Area::Users => &["user."],
+            Area::Users => &["user.", "api_token."],
             Area::SignIns => &["login.", "logout"],
             Area::Site => &["settings.", "theme.", "page_cache.", "plugin."],
         };
@@ -148,11 +148,21 @@ fn row(entry: Activity, alive: &HashSet<(String, u64)>, settings: &SiteSettings)
         when: settings
             .format_moment(entry.created_at)
             .unwrap_or_else(|_| entry.created_at.to_string()),
-        actor: entry.user_name.clone().unwrap_or_else(|| "System".to_owned()),
+        actor: actor(&entry),
         summary: summary(&entry.action),
         details: details(&entry.details, settings),
         link,
         entry,
+    }
+}
+
+/// Who did it, and through which API token if not in the admin...
+fn actor(entry: &Activity) -> String {
+    let name = entry.user_name.as_deref().unwrap_or("System");
+
+    match entry.details.get("token").and_then(Value::as_str) {
+        Some(token) => format!("{name} via token “{token}”"),
+        None => name.to_owned(),
     }
 }
 
@@ -268,6 +278,8 @@ fn summary(action: &str) -> String {
         "user.two_factor_enabled" => "Turned on two-factor sign-in",
         "user.two_factor_disabled" => "Turned off two-factor sign-in",
         "user.recovery_codes_regenerated" => "Made new recovery codes",
+        "api_token.created" => "Created an API token",
+        "api_token.revoked" => "Revoked an API token",
         "login.two_factor_failed" => "Entered a wrong two-factor code",
         "login.recovery_code_used" => "Signed in with a recovery code",
         _ => "",
@@ -317,6 +329,12 @@ fn details(details: &Value, settings: &SiteSettings) -> Vec<String> {
     }
     if let Some(role) = details.get("role") {
         lines.push(format!("Role: {}", text(role)));
+    }
+    if let Some(access) = details.get("access") {
+        lines.push(format!("Access: {}", text(access)));
+    }
+    if let Some(owner) = details.get("owner") {
+        lines.push(format!("Of: {}", text(owner)));
     }
     if let Some(login) = details.get("login") {
         lines.push(format!("Email: {}", text(login)));

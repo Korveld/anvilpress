@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use app::models::{Activity, Page, PluginData, Post, PostMeta, Status, User};
+use app::models::{Activity, ApiToken, Page, PluginData, Post, PostMeta, Status, TokenAccess, User};
 use app::support::blocks;
 use app::support::hooks::Hooks;
 use app::support::hooks::catalog::PostSaved;
@@ -1668,6 +1668,47 @@ async fn plugins_list_what_is_published_and_tell_the_time(app: Application) -> l
             "{refused}"
         );
     }
+
+    Ok(())
+}
+
+/// Panels may hold notes that aren't for readers: the API gives them only to those who may edit the post...
+#[laravel::test]
+async fn the_api_shows_and_saves_panels_for_editors_of_the_post(app: Application) -> laravel::Result<()> {
+    let _hello = turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let (_, own) = ApiToken::issue(&author, "Own", TokenAccess::Write, None).await?;
+    let (_, others) = ApiToken::issue(&other, "Other", TokenAccess::Write, None).await?;
+
+    app.post("/api/v1/posts")
+        .token(&own)
+        .json(json!({ "title": "Felt", "status": "published", "meta": { "hello": { "mood": "calm" } } }))
+        .await
+        .assert_created()
+        .assert_json_path("meta", json!({ "hello": { "mood": "calm" } }));
+    app.post("/api/v1/posts")
+        .token(&own)
+        .json(json!({ "title": "Felt", "meta": { "hello": { "mood": "furious" } } }))
+        .await
+        .assert_invalid(&["meta.hello.mood"]);
+
+    let post = Post::query().first_or_fail().await?;
+    let address = format!("/api/v1/posts/{}", post.id);
+    app.get(&address).await.assert_ok().assert_json_missing_path("meta");
+    app.get(&address)
+        .token(&others)
+        .await
+        .assert_ok()
+        .assert_json_missing_path("meta");
+
+    // Left out, they stay...
+    app.patch(&address)
+        .token(&own)
+        .json(json!({ "title": "Still felt" }))
+        .await
+        .assert_ok()
+        .assert_json_path("meta.hello.mood", json!("calm"));
 
     Ok(())
 }

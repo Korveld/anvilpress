@@ -1,7 +1,5 @@
 use laravel::auth::Authenticated;
-use laravel::model::{create, update};
 use laravel::prelude::*;
-use laravel::validation::invalid;
 use laravel::view::View;
 use serde::Serialize;
 
@@ -59,17 +57,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, request: Request) -
 }
 
 pub async fn store(Valid(form): Valid<StoreTag>) -> laravel::Result<Redirect> {
-    if taxonomies::tag_name_taken(&form.name, None).await? {
-        invalid!(name => "Another tag already has this name.");
-    }
-
-    let slug = slug_for(form.slug.as_deref(), &form.name, None).await?;
-
-    create!(Tag {
-        name: &form.name,
-        slug: &slug,
-    })
-    .await?;
+    taxonomies::create_tag(&form.name, form.slug.as_deref()).await?;
 
     Ok(redirect!(index).with("status", "Tag added."))
 }
@@ -85,18 +73,8 @@ pub async fn edit(Authenticated(user): Authenticated<User>, tag: Tag) -> laravel
     ))
 }
 
-pub async fn update(mut tag: Tag, Valid(form): Valid<UpdateTag>) -> laravel::Result<Redirect> {
-    if taxonomies::tag_name_taken(&form.name, Some(tag.id)).await? {
-        invalid!(name => "Another tag already has this name.");
-    }
-
-    let slug = slug_for(form.slug.as_deref(), &form.name, Some(tag.id)).await?;
-
-    update!(tag {
-        name: &form.name,
-        slug: &slug,
-    })
-    .await?;
+pub async fn update(tag: Tag, Valid(form): Valid<UpdateTag>) -> laravel::Result<Redirect> {
+    taxonomies::save_tag(tag, &form.name, form.slug.as_deref()).await?;
 
     Ok(redirect!(index).with("status", "Tag saved."))
 }
@@ -115,22 +93,3 @@ const TAXONOMY: Taxonomy = Taxonomy {
     title: "Tags",
     one: "tag",
 };
-
-/// A slug the editor typed must be free; without one, the name's slug gets a numeric suffix when taken...
-async fn slug_for(typed: Option<&str>, name: &str, except: Option<u64>) -> laravel::Result<String> {
-    let Some(typed) = typed.filter(|slug| !slug.trim().is_empty()) else {
-        return taxonomies::unique_tag_slug(name, except).await;
-    };
-
-    let slug = typed.slug();
-
-    if slug.is_empty() {
-        invalid!(slug => "The slug needs at least one letter or number.");
-    }
-
-    if taxonomies::tag_slug_taken(&slug, except).await? {
-        invalid!(slug => "Another tag already uses this slug.");
-    }
-
-    Ok(slug)
-}

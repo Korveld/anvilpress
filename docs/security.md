@@ -31,7 +31,19 @@ demote or delete themselves, so a site always keeps an admin. Every admin route 
 
 **Activity** in the admin (admins only) shows who changed what and when: content, media, menus, users, settings and
 themes, sign-ins, failed sign-ins and locks, with the address and browser they came from. It names the fields that
-changed, never their values, so no content, passwords or codes end up in it. Entries are kept for 90 days.
+changed, never their values, so no content, passwords or codes end up in it. Entries are kept for 90 days. What was
+done through the [API](api.md) names the token as well as its owner.
+
+### API tokens
+
+A token for the [API](api.md) acts with its owner's role, and may be limited to reading. Making one takes the password.
+AnvilPress shows it once and stores only its SHA-256 hash. The API ignores the session's cookies, so another site can't
+use it through a signed-in browser, and without a token it gives only what the site shows. Tokens can't manage users,
+settings, menus, themes, plugins or profiles.
+
+A token asks for no two-factor code and keeps working after its owner changes their password. If an account may have
+been broken into, revoke its tokens too: its owner does it in their profile, an admin on the user's page. Deleting the
+user deletes them.
 
 ### Requests from other sites
 
@@ -115,6 +127,7 @@ updates weekly.
   them, or, if the proxy serves them itself, send the same `nosniff` and `sandbox` headers and never pass them to PHP
   or CGI.
 - **Turn on two-factor sign-in** for every admin and editor account, and keep the recovery codes somewhere safe.
+- **`CORS_ALLOWED_ORIGINS`** names the sites whose scripts may read the API; leave it empty unless you have one.
 - **Watch Activity** for sign-in failures and locks, and for changes nobody remembers making.
 - **Back up** the database and `storage/app` together.
 

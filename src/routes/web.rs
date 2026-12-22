@@ -72,6 +72,9 @@ pub fn routes(route: &mut Router) {
                     admin::two_factor_confirmations::store,
                 );
                 route.post("/profile/two-factor/recovery-codes", admin::recovery_codes::store);
+                route.get("/profile/api-tokens", admin::api_tokens::index);
+                route.post("/profile/api-tokens", admin::api_tokens::store);
+                route.delete("/api-tokens/{api_token}", admin::api_tokens::destroy);
                 route.get("/settings", admin::settings::edit);
                 route.put("/settings", admin::settings::update);
                 route.get("/settings/reading", admin::reading_settings::edit);

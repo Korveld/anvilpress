@@ -8,7 +8,7 @@ use laravel::model::{Created, Deleted, Updated};
 use laravel::time::Timestamp;
 use serde_json::json;
 
-use crate::models::{Category, Media, MediaFolder, Menu, Page, Post, Status, Tag, User};
+use crate::models::{ApiToken, Category, Media, MediaFolder, Menu, Page, Post, Status, Tag, User};
 use crate::support::activity::{self, Subject};
 
 /// Columns that change by themselves or hold derived data, and so say nothing about what someone did...
@@ -130,6 +130,25 @@ async fn content_updated(
     }
 
     activity::record_changes(&format!("{kind}.updated"), subject, &changed(columns, &skip)).await
+}
+
+#[listener]
+pub async fn api_token_created(event: Event<Created<ApiToken>>) -> laravel::Result<()> {
+    let details = json!({ "access": event.model.access });
+
+    activity::record("api_token.created", Some(Subject::from(&event.model)), details).await
+}
+
+/// Names the owner when someone else, an admin, revokes it...
+#[listener]
+pub async fn api_token_revoked(event: Event<Deleted<ApiToken>>) -> laravel::Result<()> {
+    let owner = event.model.user_id;
+    let details = match activity::source().user {
+        Some((id, _)) if id != owner => json!({ "owner": User::find(owner).await?.map(|user| user.name) }),
+        _ => json!({}),
+    };
+
+    activity::record("api_token.revoked", Some(Subject::from(&event.model)), details).await
 }
 
 #[listener]

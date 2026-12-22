@@ -6,7 +6,7 @@
 {% block content %}
     <div class="grid items-start gap-6 lg:grid-cols-[20rem_1fr]">
         {% call ui.card("Add " ~ taxonomy.one) %}
-            <form method="POST" action="{{ route(taxonomy.name ~ "::store") }}" class="space-y-4">
+            <form method="POST" action="{{ route("admin::" ~ taxonomy.name ~ "::store") }}" class="space-y-4">
                 {{ csrf_field() }}
                 {{ ui.input("name", "Name", attrs={"required": true, "maxlength": 100}) }}
                 {{ ui.input("slug", "Slug", hint="Leave empty to make one from the name.", attrs={"maxlength": 255}) }}
@@ -15,8 +15,8 @@
         {% endcall %}
 
         <div class="min-w-0 space-y-4">
-            <form method="GET" action="{{ route(taxonomy.name ~ "::index") }}" role="search"
-                  hx-get="{{ route(taxonomy.name ~ "::index") }}"
+            <form method="GET" action="{{ route("admin::" ~ taxonomy.name ~ "::index") }}" role="search"
+                  hx-get="{{ route("admin::" ~ taxonomy.name ~ "::index") }}"
                   hx-target="#results"
                   hx-push-url="true"
                   hx-trigger="input changed delay:300ms from:find input[type=search]"
@@ -32,7 +32,7 @@
                             {%- for row in terms.data %}
                                 <tr class="hover:bg-elevated/50">
                                     <td class="px-4 py-3.5">
-                                        <a href="{{ route(taxonomy.name ~ "::edit", row.term) }}" class="font-medium text-accent-fg hover:underline">{{ row.term.name }}</a>
+                                        <a href="{{ route("admin::" ~ taxonomy.name ~ "::edit", row.term) }}" class="font-medium text-accent-fg hover:underline">{{ row.term.name }}</a>
                                     </td>
                                     <td class="px-4 py-3.5 text-fg-secondary">{{ row.term.slug }}</td>
                                     <td class="px-4 py-3.5 text-fg-secondary">{{ row.posts }}</td>
