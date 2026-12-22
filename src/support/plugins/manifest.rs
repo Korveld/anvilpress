@@ -271,6 +271,16 @@ pub struct Permissions {
     /// `["ui"]` to show pages of its own HTML and scripts in the admin, in a sandboxed frame...
     #[serde(default)]
     pub admin: Vec<AdminAccess>,
+    /// `["scripts"]` to run scripts on the site's pages. They run as the site's own, outside any sandbox, so with what
+    /// whoever is looking may do, the admin included...
+    #[serde(default)]
+    pub site: Vec<SiteAccess>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SiteAccess {
+    Scripts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,7 +309,12 @@ impl Permissions {
         self.admin.contains(&AdminAccess::Ui)
     }
 
-    /// The permissions as an admin confirms them: `content:read`, `storage`, `http:api.example.com`, `admin:ui`...
+    pub fn runs_scripts(&self) -> bool {
+        self.site.contains(&SiteAccess::Scripts)
+    }
+
+    /// The permissions as an admin confirms them: `content:read`, `storage`, `http:api.example.com`, `admin:ui`,
+    /// `site:scripts`...
     pub fn list(&self) -> Vec<String> {
         let mut list = Vec::new();
         if self.reads_content() {
@@ -314,6 +329,9 @@ impl Permissions {
         list.extend(self.http.iter().map(|host| format!("http:{host}")));
         if self.has_admin_ui() {
             list.push("admin:ui".to_owned());
+        }
+        if self.runs_scripts() {
+            list.push("site:scripts".to_owned());
         }
         list
     }
@@ -381,6 +399,8 @@ pub enum ManifestError {
     InvalidColumns(String),
     #[error("its assets: {0:?} isn't a file in assets/ (use a path such as styles/site.css)")]
     InvalidAsset(String),
+    #[error("its assets: scripts need site = [\"scripts\"] in [permissions]")]
+    ScriptsNotAllowed,
 }
 
 impl Manifest {
@@ -414,12 +434,6 @@ impl Manifest {
                         | "page.deleted"
                 )
             })
-    }
-
-    /// Whether pages of the site run its scripts. They run as the site's own, so with what whoever is looking may do,
-    /// the admin included; the admin is told of it before turning the plugin on...
-    pub fn runs_scripts(&self) -> bool {
-        !self.assets.scripts.is_empty()
     }
 
     fn check(&self) -> Result<(), ManifestError> {
@@ -463,6 +477,9 @@ impl Manifest {
             if !is_file_path(asset, &[".css", ".js"]) {
                 return Err(ManifestError::InvalidAsset(asset.clone()));
             }
+        }
+        if !self.assets.scripts.is_empty() && !self.permissions.runs_scripts() {
+            return Err(ManifestError::ScriptsNotAllowed);
         }
 
         Ok(())
@@ -896,6 +913,19 @@ mod tests {
         ] {
             assert!(Manifest::parse(&format!("{MINIMAL}{given}")).unwrap().hears_of_drafts());
         }
+    }
+
+    #[test]
+    fn scripts_for_the_site_need_their_permission() {
+        let scripts = "[assets]\nscripts = [\"site.js\"]\n";
+        assert_eq!(
+            Manifest::parse(&format!("{MINIMAL}{scripts}")).unwrap_err(),
+            ManifestError::ScriptsNotAllowed
+        );
+
+        let allowed = Manifest::parse(&format!("{MINIMAL}[permissions]\nsite = [\"scripts\"]\n{scripts}")).unwrap();
+        assert_eq!(allowed.permissions.list(), ["site:scripts"]);
+        assert!(Manifest::parse(&format!("{MINIMAL}[assets]\nstyles = [\"site.css\"]\n")).is_ok());
     }
 
     #[test]

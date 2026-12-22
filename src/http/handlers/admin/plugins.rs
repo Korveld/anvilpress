@@ -28,8 +28,6 @@ struct PluginCard {
     new_permissions: Vec<String>,
     /// It's given posts and pages before they're published, without a permission for it...
     hears_of_drafts: bool,
-    /// Its scripts run on the site's pages, as the site's own...
-    runs_scripts: bool,
     hooks: Vec<String>,
     /// The titles of the blocks it adds to the editor...
     blocks: Vec<String>,
@@ -85,7 +83,6 @@ pub async fn index(Authenticated(user): Authenticated<User>, installed: Inject<P
                     .map(|permission| (permission.clone(), describe(permission)))
                     .collect(),
                 hears_of_drafts: manifest.hears_of_drafts(),
-                runs_scripts: manifest.runs_scripts(),
                 hooks: manifest.hooks.iter().map(|hook| hook.name.clone()).collect(),
                 blocks: manifest.blocks.iter().map(|block| block.title.clone()).collect(),
                 shortcodes: manifest
@@ -120,6 +117,9 @@ fn describe(permission: &str) -> String {
         }
         Some(("http", host)) => format!("Send requests to {host}"),
         Some(("admin", "ui")) => "Show pages with its own scripts in the admin, apart from the admin itself".to_owned(),
+        Some(("site", "scripts")) => {
+            "Run its scripts on the site's pages, with what whoever is looking may do there and in the admin".to_owned()
+        }
         None if permission == "storage" => "Keep data of its own".to_owned(),
         _ => permission.to_owned(),
     }

@@ -18,7 +18,7 @@ The folder's name is the plugin's slug: lowercase letters, digits and hyphens. A
 
 ## Turning plugins on
 
-Admins manage plugins in **Plugins** (`/admin/plugins`); other roles don't see it. A new plugin is off. **Turn on** shows what the plugin may reach beyond its settings and the log, and turns it on once the admin confirms that list. Two things have no permission, so the dialog says them in words: a plugin that works on posts and pages as they're written — with blocks, shortcodes or hooks such as `post.saved` — sees drafts too, and a plugin's [scripts on the site](#styles-and-scripts) run as the site's own. What that means for a site is in [the security guide](security.md#plugins). A plugin that's on takes part from the next request, and the cached pages are cleared; **Turn off** stops it at once and keeps its settings and storage.
+Admins manage plugins in **Plugins** (`/admin/plugins`); other roles don't see it. A new plugin is off. **Turn on** shows what the plugin may reach beyond its settings and the log, and turns it on once the admin confirms that list. A plugin that works on posts and pages as they're written — with blocks, shortcodes or hooks such as `post.saved` — sees drafts too; no permission stands for that, so the dialog says it in words. It also warns of [scripts on the site](#styles-and-scripts), which run as the site's own. What that means for a site is in [the security guide](security.md#plugins). A plugin that's on takes part from the next request, and the cached pages are cleared; **Turn off** stops it at once and keeps its settings and storage.
 
 When a plugin is updated and its manifest asks for a permission the admin didn't confirm, it stays off after the restart and the page marks it **Needs your approval**, with the new permission flagged, until an admin turns it on again. A plugin turned off for failing too often is marked **Turned off after failing**, with its last error, and stays off after a restart until an admin turns it on.
 
@@ -410,6 +410,9 @@ When a plugin fails, its column is empty and a line above the list says so.
 A plugin's files for the public site live in its `assets/` folder, served at `/plugins/{slug}/…` while the plugin is on. Name the ones pages need in the manifest:
 
 ```toml
+[permissions]
+site = ["scripts"]                        # only for scripts
+
 [assets]
 styles = ["contents.css"]
 scripts = ["contents.js"]
@@ -417,7 +420,7 @@ scripts = ["contents.js"]
 
 A page links them only when the plugin showed something on it: one of its blocks or shortcodes, or a handler of `content.render` or of a place around the content. Stylesheets go in the `<head>`, scripts (with `defer`) where the theme puts `{{ hook("scripts") }}`, before `</body>`. The site's Content Security Policy allows scripts and styles from the site itself, so these work, and inline scripts and styles don't.
 
-Scripts here aren't in a sandbox. They run as the site's own, with whatever the person looking at the page may do, so an admin is warned before turning on a plugin that has them. Do without if you can: a block's HTML and a stylesheet are often enough. HTML files in `assets/` can't run scripts; pages with scripts of their own belong [in the admin](#pages-with-your-own-scripts).
+Scripts here aren't in a sandbox. They run as the site's own, with whatever the person looking at the page may do, so they need the permission `site = ["scripts"]`, and an admin is warned before turning the plugin on. A manifest that names scripts without it can't be loaded. Do without if you can: a block's HTML and a stylesheet are often enough. HTML files in `assets/` can't run scripts; pages with scripts of their own belong [in the admin](#pages-with-your-own-scripts).
 
 ## Permissions
 
@@ -430,6 +433,7 @@ A plugin may always read its own settings and write to the log. Everything else 
 | `storage = true` | `storage_get`, `storage_set`, `storage_delete`: values of its own, up to 1,000 keys of 1 to 191 characters, each with up to 64 KB of JSON |
 | `http = ["api.example.com", "*.example.org"]` | `http_fetch` to these host names; `*.` stands for any subdomain, not the domain itself |
 | `admin = ["ui"]` | Admin pages with its own HTML and scripts, [in a sandboxed frame](#pages-with-your-own-scripts) |
+| `site = ["scripts"]` | [Scripts on the site's pages](#styles-and-scripts), outside any sandbox. Styles need no permission |
 
 Hooks, blocks and shortcodes need no permission, and some of them hand a plugin drafts: `post.saving` and `post.saved` (and the same for pages) with every save, `content.render`, blocks and shortcodes in the editor's preview and when an author reads a draft through the API. `post.excerpt` and the places around the content get only what the site shows.
 

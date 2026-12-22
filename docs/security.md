@@ -125,11 +125,11 @@ frame, a false sign-in form too: AnvilPress never asks for your password on a pl
 
 **What you trust a plugin with:**
 
-- **Its scripts on the site, if it has any.** Unlike everything above, scripts a plugin adds to the site's pages
-  (`scripts` under `[assets]`) aren't in a sandbox. The site and the admin share an address, so when someone signed in
-  opens a page with such a script, it can do in the admin whatever they can. The dialog that turns the plugin on warns
-  of it. Turn such a plugin on only if you'd trust its author with an admin account. An update that adds scripts
-  doesn't ask again, so look at **Plugins** after updating one.
+- **Its scripts on the site, if it asks for them** (the permission `site:scripts`). Unlike everything above, scripts a
+  plugin adds to the site's pages aren't in a sandbox. The site and the admin share an address, so when someone signed
+  in opens a page with such a script, it can do in the admin whatever they can. The dialog that turns the plugin on
+  warns of it, and an update that adds scripts keeps the plugin off until an admin agrees. Turn such a plugin on only
+  if you'd trust its author with an admin account.
 - **Drafts.** A plugin that works on posts as they're written sees them before they're published: hooks such as
   `post.saved` hand it every post that's saved, and its blocks and shortcodes get the text for the preview. The dialog
   says so. With a permission such as `http:api.example.com`, it could send that text there.

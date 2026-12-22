@@ -656,7 +656,8 @@ async fn pages_link_the_assets_of_the_plugins_they_show(app: Application) -> lar
         .await
         .assert_ok()
         .assert_see_text("Run its scripts on the site's pages")
-        .assert_see_text("It runs its own scripts on the site's pages.");
+        .assert_see_text("Its scripts on the site aren't in a sandbox.")
+        .assert_see_html(r#"name="permissions[]" value="site:scripts""#);
 
     Ok(())
 }
@@ -1755,4 +1756,35 @@ fn the_guide_names_the_whole_plugin_api() {
         .filter(|name| !guide.contains(&format!("`{name}`")))
         .collect();
     assert!(missing.is_empty(), "docs/plugins.md doesn't name {missing:?}");
+}
+
+/// Scripts on the site are a permission, so an update that adds them waits for an admin...
+#[laravel::test]
+async fn an_update_that_adds_scripts_stays_off_until_an_admin_agrees(app: Application) -> laravel::Result<()> {
+    let root = folder();
+    install(&root, "hello", "hello", None);
+    let installed = laravel::resolve::<Plugins>().await?;
+    let hello = installed
+        .add(InstalledPlugin::load(&root.join("hello"), limits(5_000, 5)).unwrap())
+        .unwrap();
+    let mut confirmed = hello.manifest.permissions.list();
+    confirmed.retain(|permission| permission != "site:scripts");
+    laravel::model::create!(app::models::Plugin {
+        slug: "hello",
+        enabled: true,
+        permissions: laravel::db::Json(confirmed),
+    })
+    .await?;
+
+    app::support::plugins::restore(&installed).await?;
+
+    assert!(!hello.is_enabled());
+    app.get("/admin/plugins")
+        .acting_as(&User::factory().admin().create().await?)
+        .await
+        .assert_ok()
+        .assert_see_text("Needs your approval");
+    app.get("/plugins/hello/hello.js").await.assert_not_found();
+
+    Ok(())
 }
