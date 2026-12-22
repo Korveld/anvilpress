@@ -12,9 +12,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::runtime::{HostError, Identity, host_function};
-use crate::models::{Page, PluginData, Post};
+use crate::models::{Page, PluginData, Post, SiteSettings};
 use crate::support::hooks::catalog::{self, Entry, Kind};
-use anvilpress_plugin_api::host::{ContentRequest, FetchRequest, KeyRequest, Level, LogRequest, StoreRequest};
+use anvilpress_plugin_api::host::{
+    ContentRequest, FetchRequest, KeyRequest, Level, ListRequest, Listed, Listing, LogRequest, Now, Order, StoreRequest,
+};
 
 /// A request to a host function is read only up to this size...
 pub const MAX_INPUT_BYTES: usize = 1024 * 1024;
@@ -23,6 +25,8 @@ const MAX_LOG_MESSAGE: usize = 1_000;
 const MAX_KEY_LENGTH: usize = 191;
 const MAX_STORED_BYTES: usize = 64 * 1024;
 const MAX_STORED_KEYS: u64 = 1_000;
+const MAX_LISTED: u32 = 100;
+const MAX_LISTED_WITH_CONTENT: u32 = 20;
 const MAX_HTTP_BODY: usize = 1024 * 1024;
 const MAX_HTTP_WAIT: Duration = Duration::from_secs(10);
 
@@ -31,10 +35,12 @@ pub fn functions(identity: &Arc<Identity>) -> Vec<Function> {
         host_function("log", identity, log),
         host_function("setting_get", identity, setting_get),
         host_function("content_get", identity, content_get),
+        host_function("content_list", identity, content_list),
         host_function("storage_get", identity, storage_get),
         host_function("storage_set", identity, storage_set),
         host_function("storage_delete", identity, storage_delete),
         host_function("http_fetch", identity, http_fetch),
+        host_function("now", identity, now),
     ]
 }
 
@@ -77,13 +83,110 @@ fn setting_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
     Ok(settings.get(&key).cloned().unwrap_or(Value::Null))
 }
 
-/// A published post or page by id (or a post by slug), as hooks see entries; `null` when the site doesn't show it...
-fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, HostError> {
+/// The current moment, which a plugin has no clock to read...
+fn now(_: &Identity, _: Instant, _: Value) -> Result<Value, HostError> {
+    let now = block_on(async {
+        let (utc, local) = catalog::moments(laravel::now().timestamp()).await?;
+
+        Ok(Now {
+            utc,
+            local,
+            timezone: SiteSettings::current().await?.timezone,
+        })
+    })?;
+
+    serde_json::to_value(now).map_err(|error| HostError::Failed(error.to_string()))
+}
+
+fn may_read(identity: &Identity) -> Result<(), HostError> {
     if !identity.permissions.reads_content() {
         return Err(HostError::Denied(
             "the plugin may not read content (content = [\"read\"])".to_owned(),
         ));
     }
+
+    Ok(())
+}
+
+/// A page of the posts or pages the site shows...
+fn content_list(identity: &Identity, _: Instant, input: Value) -> Result<Value, HostError> {
+    may_read(identity)?;
+    let request: ListRequest = parse(input)?;
+    let most = if request.content {
+        MAX_LISTED_WITH_CONTENT
+    } else {
+        MAX_LISTED
+    };
+    if request.page == 0 || !(1..=most).contains(&request.per_page) {
+        return Err(HostError::Failed(format!(
+            "pages are counted from 1, with 1 to {MAX_LISTED} entries, or to {MAX_LISTED_WITH_CONTENT} with their content"
+        )));
+    }
+
+    let listing = block_on(async {
+        let skipped = u64::from(request.page - 1) * u64::from(request.per_page);
+        let (entries, total) = match request.kind {
+            Kind::Post => {
+                let posts = Post::query().filter(Post::published());
+                let posts = match request.order {
+                    Order::Newest => posts.order_by(Post::published_at.desc()).order_by(Post::id.desc()),
+                    Order::Oldest => posts.order_by(Post::published_at).order_by(Post::id),
+                };
+                let mut entries = Vec::new();
+                for post in posts.offset(skipped).limit(request.per_page.into()).get().await? {
+                    entries.push(catalog::entry_of_post(&post).await?);
+                }
+                (entries, Post::query().filter(Post::published()).count().await?)
+            }
+            Kind::Page => {
+                // Only pages under published pages are on the site...
+                let mut pages: Vec<(Page, String)> = Page::published_paths().await?.into_values().collect();
+                pages.sort_by_key(|(page, _)| (page.published_at, page.id));
+                if request.order == Order::Newest {
+                    pages.reverse();
+                }
+                let total = pages.len() as u64;
+                let mut entries = Vec::new();
+                for (page, path) in pages
+                    .into_iter()
+                    .skip(usize::try_from(skipped).unwrap_or(usize::MAX))
+                    .take(request.per_page as usize)
+                {
+                    entries.push(catalog::entry_of_page_at(&page, Some(laravel::url::to(&path))).await?);
+                }
+                (entries, total)
+            }
+        };
+
+        let ids: Vec<u64> = entries.iter().map(|entry| entry.id).collect();
+        let mut metas = identity.metas(request.kind, &ids).await?;
+        let items = entries
+            .into_iter()
+            .map(|entry| Listed {
+                kind: entry.kind,
+                id: entry.id,
+                author_id: entry.author_id,
+                parent_id: entry.parent_id,
+                title: entry.title,
+                slug: entry.slug,
+                excerpt: entry.excerpt,
+                published_at: entry.published_at.unwrap_or_default(),
+                published_at_local: entry.published_at_local.unwrap_or_default(),
+                url: entry.url.unwrap_or_default(),
+                content: request.content.then_some(entry.content),
+                meta: metas.remove(&entry.id).unwrap_or_default(),
+            })
+            .collect();
+
+        Ok(Listing { items, total })
+    })?;
+
+    serde_json::to_value(listing).map_err(|error| HostError::Failed(error.to_string()))
+}
+
+/// A published post or page by id (or a post by slug), as hooks see entries; `null` when the site doesn't show it...
+fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, HostError> {
+    may_read(identity)?;
     let request: ContentRequest = parse(input)?;
 
     let entry: Option<Entry> = block_on(async {
@@ -93,7 +196,7 @@ fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
                 .first()
                 .await?
             {
-                Some(post) => Ok(Some(catalog::entry_of_post(&post)?)),
+                Some(post) => Ok(Some(catalog::entry_of_post(&post).await?)),
                 None => Ok(None),
             },
             (Kind::Post, None, Some(slug)) => match Post::query()
@@ -101,7 +204,7 @@ fn content_get(identity: &Identity, _: Instant, input: Value) -> Result<Value, H
                 .first()
                 .await?
             {
-                Some(post) => Ok(Some(catalog::entry_of_post(&post)?)),
+                Some(post) => Ok(Some(catalog::entry_of_post(&post).await?)),
                 None => Ok(None),
             },
             (Kind::Page, Some(id), _) => match Page::query()

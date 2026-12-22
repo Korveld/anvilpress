@@ -4,9 +4,9 @@ Three plugins written with the SDK, from the smallest to the largest. `docs/plug
 
 | Plugin | What it shows |
 | --- | --- |
-| [`reading-time`](reading-time) | "5 min read" above a post: a filter, a setting, a panel in the editor and a column in the list of posts |
+| [`reading-time`](reading-time) | "5 min read" above a post: a filter, a setting, a panel in the editor and a column that gets the posts in the list |
 | [`table-of-contents`](table-of-contents) | A block for the editor and the shortcode `[toc]`, from the headings AnvilPress hands them |
-| [`content-stats`](content-stats) | Actions that keep numbers in the storage, an admin page of components (a table, a form, buttons), a page of its own HTML with a chart, and a dashboard card |
+| [`content-stats`](content-stats) | Actions that keep numbers in the storage, going through every published post, the site's clock, an admin page of components (a table, a form, buttons), a page of its own HTML with a chart, and a dashboard card |
 
 ## Build and install
 

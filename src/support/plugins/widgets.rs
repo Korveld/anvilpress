@@ -1,17 +1,23 @@
 //! What plugins add to the admin's own screens: cards on the dashboard and columns in the lists of posts and pages.
 //! Plugins answer with the components of their pages (`pages`), and one that fails costs its own card or column only.
 
-use anvilpress_plugin_api::Kind;
+use std::collections::HashMap;
+
 use anvilpress_plugin_api::admin::{self, Role};
+use anvilpress_plugin_api::{Entry, Kind};
 use laravel::task;
 use serde::Serialize;
 
 use super::meta;
 use super::pages::{self, CellPart, Part, person};
 use crate::models::User;
+use crate::support::hooks::catalog;
 
 /// Plugins asked at once: a slow one keeps the screen waiting for itself, not for all of them in turn...
 const AT_ONCE: usize = 8;
+
+/// Rows in one call when they come with their posts or pages, which may be long; the list of pages has no pages...
+const ENTRIES_AT_ONCE: usize = 20;
 
 /// A plugin's card on the dashboard; without components, the plugin failed...
 #[derive(Debug, Serialize)]
@@ -68,7 +74,8 @@ pub async fn cards(user: &User) -> laravel::Result<Vec<Card>> {
     .await
 }
 
-/// The columns for a list of the posts or pages with `ids`: one call for each column, however long the list...
+/// The columns for a list of the posts or pages with `ids`: one call for each column, however long the list, or one
+/// for every [`ENTRIES_AT_ONCE`] rows of a column that gets the posts or pages themselves...
 pub async fn columns(user: &User, kind: Kind, ids: &[u64]) -> laravel::Result<Vec<Column>> {
     let role = Role::from(user.role);
     let mut declared = Vec::new();
@@ -85,32 +92,55 @@ pub async fn columns(user: &User, kind: Kind, ids: &[u64]) -> laravel::Result<Ve
 
     task::map(declared, AT_ONCE, async |(plugin, column)| {
         let mut metas = plugin.metas(kind, ids).await?;
-        let request = admin::ColumnRequest {
-            column: column.name,
-            kind,
-            user: person(user),
-            rows: ids
-                .iter()
-                .map(|id| admin::ColumnRow {
-                    id: *id,
-                    meta: metas.remove(id).unwrap_or_default(),
+        let rows_at_once = if column.entries { ENTRIES_AT_ONCE } else { ids.len() };
+        let mut filled = HashMap::new();
+        let mut failed = false;
+
+        for ids in ids.chunks(rows_at_once) {
+            let mut entries = if column.entries {
+                catalog::entries(kind, ids).await?
+            } else {
+                HashMap::new()
+            };
+            let request = admin::ColumnRequest {
+                column: column.name.clone(),
+                kind,
+                user: person(user),
+                rows: ids
+                    .iter()
+                    .map(|id| {
+                        let meta = metas.remove(id).unwrap_or_default();
+                        admin::ColumnRow {
+                            id: *id,
+                            entry: entries.remove(id).map(|entry| Entry {
+                                meta: meta.clone(),
+                                ..entry
+                            }),
+                            meta,
+                        }
+                    })
+                    .collect(),
+            };
+            let answer = plugin
+                .ask(admin::LIST_COLUMN, &request, |answer: admin::Column| {
+                    pages::cells(&plugin, answer)
                 })
-                .collect(),
-        };
-        let filled = plugin
-            .ask(admin::LIST_COLUMN, &request, |answer: admin::Column| {
-                pages::cells(&plugin, answer)
-            })
-            .await;
+                .await;
+            match answer {
+                Ok(cells) => filled.extend(cells),
+                Err(_) => {
+                    failed = true;
+                    filled.clear();
+                    break;
+                }
+            }
+        }
 
         Ok::<_, laravel::Error>(Column {
             plugin: plugin.manifest.name.clone(),
             title: column.title,
-            failed: filled.is_err(),
-            cells: {
-                let mut filled = filled.unwrap_or_default();
-                ids.iter().map(|id| filled.remove(id)).collect()
-            },
+            cells: ids.iter().map(|id| filled.remove(id)).collect(),
+            failed,
         })
     })
     .await

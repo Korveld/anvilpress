@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use anvilpress_plugin::Document;
 use anvilpress_plugin::prelude::*;
 
 /// By post id: the month (1 to 12) and the number of words...
@@ -33,6 +34,14 @@ impl Stats {
         })
     }
 
+    /// No posts at all, to count from the start...
+    pub fn cleared(self) -> Self {
+        Self {
+            changed: self.years.keys().copied().collect(),
+            years: self.years.into_keys().map(|year| (year, Year::new())).collect(),
+        }
+    }
+
     /// Writes the years that changed. Two posts saved at the same moment may overwrite each other's numbers; counting
     /// again puts them right...
     pub fn save(self) -> Result<()> {
@@ -48,15 +57,21 @@ impl Stats {
 
     /// Counts a post the site shows; one it doesn't (a draft, one in the trash) is taken out...
     pub fn update(&mut self, post: &Entry) {
-        self.remove(post.id);
-        if post.url.is_none() {
-            return;
+        match &post.published_at_local {
+            Some(date) if post.url.is_some() => self.count(post.id, date, &post.content),
+            _ => self.remove(post.id),
         }
-        let Some((year, month)) = post.published_at.as_deref().and_then(month_of) else {
+    }
+
+    /// Counts a post in the month of `date`, which is on the site's clock: a post from the first minutes of March
+    /// may still be February's in UTC...
+    pub fn count(&mut self, id: u64, date: &str, content: &Document) {
+        self.remove(id);
+        let Some((year, month)) = month_of(date) else {
             return;
         };
-        let words = post.content.plain_text().split_whitespace().count() as u64;
-        self.years.entry(year).or_default().insert(post.id, (month, words));
+        let words = content.plain_text().split_whitespace().count() as u64;
+        self.years.entry(year).or_default().insert(id, (month, words));
         self.changed.insert(year);
     }
 
@@ -118,8 +133,8 @@ fn sum<'a>(posts: impl Iterator<Item = &'a (u8, u64)>) -> Total {
     })
 }
 
-/// The year and the month of a date such as `2026-12-21T09:30:00Z`, in UTC...
-fn month_of(date: &str) -> Option<(u16, u8)> {
+/// The year and the month of a date such as `2026-12-21T11:30:00+02:00`...
+pub fn month_of(date: &str) -> Option<(u16, u8)> {
     let mut parts = date.split('-');
     let year = parts.next()?.parse().ok()?;
     let month = parts.next()?.parse().ok().filter(|month| (1..=12).contains(month))?;

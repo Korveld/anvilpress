@@ -37,6 +37,7 @@ pub mod http;
 pub mod log;
 pub mod settings;
 pub mod storage;
+pub mod time;
 
 #[doc(hidden)]
 pub mod __private;
@@ -157,6 +158,6 @@ pub mod prelude {
     pub use crate::{
         Document, Entry, Error, Kind, MediaFile, MetaTag, Result, Status, action, admin, admin_action, admin_page,
         content, dashboard_card, filter, http, list_column, log, reject, render_block, render_shortcode, settings,
-        storage,
+        storage, time,
     };
 }

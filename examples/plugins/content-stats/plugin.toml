@@ -37,11 +37,12 @@ max = 1000
 name = "count"
 
 [[page.action.field]]
-key = "from"
-label = "From post number"
+key = "batch"
+label = "Batch"
 type = "number"
 required = true
 min = 1
+max = 100000
 
 [[page]]
 slug = "chart"

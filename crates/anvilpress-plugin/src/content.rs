@@ -1,6 +1,7 @@
 //! Published posts and pages, as the site shows them. Needs `content = ["read"]` in the manifest.
 
 use anvilpress_plugin_api::host::ContentRequest;
+pub use anvilpress_plugin_api::host::{ListRequest, Listed, Listing, Order};
 use anvilpress_plugin_api::{Entry, Kind};
 
 use crate::{Result, host};
@@ -30,6 +31,11 @@ pub fn page(id: u64) -> Result<Option<Entry>> {
         id: Some(id),
         slug: None,
     })
+}
+
+/// A page of the published posts or pages: `content::list(&ListRequest::new(Kind::Post).per_page(100))`...
+pub fn list(request: &ListRequest) -> Result<Listing> {
+    host::call(host::content_list, request)
 }
 
 fn get(request: ContentRequest) -> Result<Option<Entry>> {

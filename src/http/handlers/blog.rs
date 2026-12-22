@@ -55,7 +55,8 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<View> {
     };
     let body = Html::raw(hooks::render_content(&post.content, &rendering).await?);
     let slots =
-        hooks::content_slots::<PostBeforeContent, PostAfterContent>(async || catalog::entry_of_post(&post)).await?;
+        hooks::content_slots::<PostBeforeContent, PostAfterContent>(async || catalog::entry_of_post(&post).await)
+            .await?;
     let description = hooks::excerpt(&post).await?;
     let canonical_url = route!(show, &post.slug)?;
     head::merge(post_head(&post, &description, &canonical_url, featured.as_ref()));

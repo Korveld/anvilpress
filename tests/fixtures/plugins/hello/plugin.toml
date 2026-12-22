@@ -145,6 +145,20 @@ type = "select"
 options = [{ value = "idea", label = "Idea" }, { value = "task", label = "Task" }]
 
 [[page.action]]
+name = "library"
+read_only = true
+
+[[page.action.field]]
+key = "per_page"
+label = "Per page"
+type = "number"
+
+[[page.action.field]]
+key = "content"
+label = "Content"
+type = "boolean"
+
+[[page.action]]
 name = "clear"
 
 [[panel]]

@@ -5,9 +5,9 @@ description = "Shows how long a post takes to read above its text, and in the li
 author = "The AnvilPress contributors"
 license = "MIT OR Apache-2.0"
 
-# The column asks for the posts it lists, which come to it only as ids...
+# For the column, which gets the posts it lists with their text...
 [permissions]
-content = ["read"]
+content = ["drafts"]
 
 [[hook]]
 name = "post.before_content"
@@ -37,6 +37,7 @@ default = false
 name = "reading_time"
 title = "Reading time"
 on = ["post"]
+entries = true
 
 [assets]
 styles = ["reading-time.css"]

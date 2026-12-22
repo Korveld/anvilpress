@@ -52,6 +52,9 @@
                                 {%- for permission in plugin.permissions %}
                                     <li>{{ permission[1] }}{% if permission[0] in plugin.new_permissions %} {{ ui.badge("New", "warning") }}{% endif %}</li>
                                 {%- endfor %}
+                                {%- if plugin.hears_of_drafts %}
+                                    <li>Work on the text of posts and pages as they're written, drafts included</li>
+                                {%- endif %}
                             </ul>
                         </div>
                     </div>
@@ -86,6 +89,9 @@
                                             </ul>
                                         {%- else %}
                                             <p class="text-sm text-fg-secondary">It asks for nothing beyond its settings and the log.</p>
+                                        {%- endif %}
+                                        {%- if plugin.hears_of_drafts %}
+                                            <p class="text-sm text-fg-secondary">It also works on the text of posts and pages as they're written, so it sees drafts.</p>
                                         {%- endif %}
                                         <div class="flex justify-end gap-2">
                                             {{ ui.button("Cancel", "secondary", attrs={"x-on:click": "close()"}) }}

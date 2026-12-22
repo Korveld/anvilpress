@@ -26,6 +26,8 @@ struct PluginCard {
     permissions: Vec<(String, String)>,
     /// Permissions it asks for that an admin hasn't confirmed...
     new_permissions: Vec<String>,
+    /// It's given posts and pages before they're published, without a permission for it...
+    hears_of_drafts: bool,
     hooks: Vec<String>,
     /// The titles of the blocks it adds to the editor...
     blocks: Vec<String>,
@@ -80,6 +82,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, installed: Inject<P
                     .iter()
                     .map(|permission| (permission.clone(), describe(permission)))
                     .collect(),
+                hears_of_drafts: manifest.hears_of_drafts(),
                 hooks: manifest.hooks.iter().map(|hook| hook.name.clone()).collect(),
                 blocks: manifest.blocks.iter().map(|block| block.title.clone()).collect(),
                 shortcodes: manifest
@@ -109,6 +112,9 @@ pub async fn index(Authenticated(user): Authenticated<User>, installed: Inject<P
 fn describe(permission: &str) -> String {
     match permission.split_once(':') {
         Some(("content", "read")) => "Read published posts and pages".to_owned(),
+        Some(("content", "drafts")) => {
+            "Read the posts and pages in the lists its columns are in, drafts and the trash included".to_owned()
+        }
         Some(("http", host)) => format!("Send requests to {host}"),
         Some(("admin", "ui")) => "Show pages with its own scripts in the admin, apart from the admin itself".to_owned(),
         None if permission == "storage" => "Keep data of its own".to_owned(),

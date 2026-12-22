@@ -1,7 +1,5 @@
 //! "5 min read" above a post's text: a filter, a setting, a panel in the editor and a column in the list of posts.
 
-use std::collections::BTreeMap;
-
 use anvilpress_plugin::Meta;
 use anvilpress_plugin::prelude::*;
 
@@ -15,22 +13,20 @@ filter!(post_before_content, |html, post| {
     Ok(format!(r#"{html}<p class="reading-time">{minutes} min read</p>"#))
 });
 
-// One call for the whole list. Drafts have no cell: a plugin reads only what the site shows...
+// The rows come with their posts, drafts too, since the manifest says `entries = true`...
 list_column!(|request| {
-    use admin::{Cell, Column, Tone};
+    use admin::{Cell, Tone};
 
     let words_per_minute = words_per_minute()?;
-    let mut cells = BTreeMap::new();
-    for row in &request.rows {
-        if hidden(&row.meta) {
-            cells.insert(row.id, Cell::badge("Hidden", Tone::Neutral));
-        } else if let Some(post) = content::post(row.id)? {
-            let minutes = minutes(&post.content, words_per_minute);
-            cells.insert(row.id, Cell::text(format!("{minutes} min")));
-        }
-    }
 
-    Ok(Column { cells })
+    Ok(request.fill(|row| {
+        if hidden(&row.meta) {
+            return Some(Cell::badge("Hidden", Tone::Neutral));
+        }
+        let post = row.entry.as_ref()?;
+
+        Some(Cell::text(format!("{} min", minutes(&post.content, words_per_minute))))
+    }))
 });
 
 /// Whether the author ticked the box in the post's panel...

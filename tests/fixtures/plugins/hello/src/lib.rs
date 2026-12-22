@@ -215,6 +215,24 @@ admin_action!(|request| {
                 serde_json::json!({ "notes": count, "for": request.user.name }),
             ))
         }
+        // What's published, as the host lists it, and the time...
+        "library" => {
+            let mut answer = serde_json::json!({ "now": time::now()? });
+            for (kind, name) in [(Kind::Post, "posts"), (Kind::Page, "pages")] {
+                let mut list = content::ListRequest::new(kind);
+                if let Some(per_page) = request.data.get("per_page").and_then(|number| number.as_u64()) {
+                    list = list.per_page(per_page as u32).page(2).oldest_first();
+                }
+                if request.data["content"] == true {
+                    list = list.with_content();
+                }
+                answer[name] = match content::list(&list) {
+                    Ok(listing) => serde_json::to_value(listing)?,
+                    Err(error) => error.to_string().into(),
+                };
+            }
+            Ok(ActionReply::data(answer))
+        }
         "clear" => {
             if notes.is_empty() {
                 return Err(Error::msg("the notebook burned"));

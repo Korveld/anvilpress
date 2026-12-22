@@ -63,6 +63,7 @@ async fn admins_see_installed_and_broken_plugins(app: Application) -> laravel::R
         .assert_see("List columns")
         .assert_see("Off")
         .assert_see("Turn on Greeter?")
+        .assert_see("so it sees drafts")
         .assert_see_html(r#"<input type="hidden" name="permissions[]" value="http:api.example.com">"#)
         .assert_see("1 folder isn't a plugin")
         .assert_see("version 2 of the plugin API")

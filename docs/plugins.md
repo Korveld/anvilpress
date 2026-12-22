@@ -18,7 +18,7 @@ The folder's name is the plugin's slug: lowercase letters, digits and hyphens. A
 
 ## Turning plugins on
 
-Admins manage plugins in **Plugins** (`/admin/plugins`); other roles don't see it. A new plugin is off. **Turn on** shows what the plugin may reach beyond its settings and the log, and turns it on once the admin confirms that list. A plugin that's on takes part from the next request, and the cached pages are cleared; **Turn off** stops it at once and keeps its settings and storage.
+Admins manage plugins in **Plugins** (`/admin/plugins`); other roles don't see it. A new plugin is off. **Turn on** shows what the plugin may reach beyond its settings and the log, and turns it on once the admin confirms that list. A plugin that works on posts and pages as they're written — with blocks, shortcodes or hooks such as `post.saved` — sees drafts too; no permission stands for that, so the dialog says it in words. A plugin that's on takes part from the next request, and the cached pages are cleared; **Turn off** stops it at once and keeps its settings and storage.
 
 When a plugin is updated and its manifest asks for a permission the admin didn't confirm, it stays off after the restart and the page marks it **Needs your approval**, with the new permission flagged, until an admin turns it on again. A plugin turned off for failing too often is marked **Turned off after failing**, with its last error, and stays off after a restart until an admin turns it on.
 
@@ -36,7 +36,7 @@ license = "MIT"
 homepage = "https://example.com/reading-time"
 
 [permissions]
-content = ["read"]                        # read published posts and pages
+content = ["read"]                        # read published posts and pages; "drafts" for list columns with entries
 storage = true                            # keep values of its own
 http = ["api.example.com", "*.example.org"]
 
@@ -337,7 +337,7 @@ A panel is shown to those who may edit the post and have at least its `role`. So
 
 A plugin gets its metadata as `meta`, an object by key with the defaults filled in, and never another plugin's:
 
-- in an Entry, which is what actions, the filters around the content and `content_get` give it;
+- in an Entry, which is what actions, the filters around the content, `content_get` and columns with `entries` give it, and in the items of `content_list`;
 - in the context of `content.render`, `post.excerpt`, `head`, and of its own blocks and shortcodes;
 - in the context of `post.saving` and `page.saving`, with the values about to be saved. A filter can refuse the save because of them but not change them;
 - in the rows of [its list columns](#list-columns).
@@ -386,9 +386,12 @@ name = "level"                            # lowercase letters, digits and _
 title = "Level"
 on = ["post"]                             # or ["page"]; both without it
 role = "author"                           # the least a person must be; "author" without it
+entries = false                           # true: the rows come with the posts or pages themselves
 ```
 
 A plugin with columns (at most 5) exports `list_column`, called once for a whole list however many rows it has. It gets `{"column", "kind", "user", "rows": [{"id", "meta"}]}` and answers `{"cells": {"12": …}}`, a cell by id: text (`"Easy"`), a badge (`{"text": "Easy", "badge": "success"}`) or a link (`{"text": "Easy", "link": {"page": "levels"}}`), as in [a table](#describing-a-page). A row without a cell stays empty. The rows are what the person sees in the list, drafts included.
+
+With `entries = true` each row also has its `entry`, the post or page as an [Entry](#the-data) — so there's no need to call `content_get` for every row, which wouldn't find the drafts. This needs the permission `content = ["drafts"]`. Since the documents may be long, `list_column` is then called for every 20 rows.
 
 ```rust
 list_column!(|request| {
@@ -397,6 +400,8 @@ list_column!(|request| {
     Ok(request.fill(|row| Some(Cell::badge(row.meta.get("level")?.as_str()?, Tone::Neutral))))
 });
 ```
+
+With entries, `row.entry` is an `Option<Entry>`: `row.entry.as_ref()?.content.plain_text()`.
 
 When a plugin fails, its column is empty and a line above the list says so.
 
@@ -418,12 +423,15 @@ A plugin may always read its own settings and write to the log. Everything else 
 
 | Permission | What it allows |
 | --- | --- |
-| `content = ["read"]` | `content_get`: published posts and pages, as the site shows them |
+| `content = ["read"]` | `content_get`, `content_list`: published posts and pages, as the site shows them |
+| `content = ["drafts"]` | [List columns](#list-columns) with `entries = true`: the posts and pages in the list, drafts and the trash included. It doesn't open drafts to `content_get` or `content_list`; ask for `["read", "drafts"]` to use both |
 | `storage = true` | `storage_get`, `storage_set`, `storage_delete`: values of its own, up to 1,000 keys of up to 64 KB of JSON each |
 | `http = ["api.example.com", "*.example.org"]` | `http_fetch` to these host names; `*.` stands for any subdomain, not the domain itself |
 | `admin = ["ui"]` | Admin pages with its own HTML and scripts, [in a sandboxed frame](#pages-with-your-own-scripts) |
 
-A plugin has no file system, no environment, no clock beyond what the host functions give, and no way to write posts or pages: it changes content only through filters.
+Hooks, blocks and shortcodes need no permission, and some of them hand a plugin drafts: `post.saving` and `post.saved` (and the same for pages) with every save, `content.render`, blocks and shortcodes in the editor's preview.
+
+A plugin has no file system, no environment, no clock but `now`, and no way to write posts or pages: it changes content only through filters.
 
 ## Functions a plugin exports
 
@@ -438,12 +446,29 @@ AnvilPress offers these functions in the `extism:host/user` module. Each takes o
 | `log` | `{"level": "debug" \| "info" \| "warn" \| "error", "message": "…"}` | `null`; the message goes to the application's log, under the plugin's slug |
 | `setting_get` | `{"key": "…"}` | The setting's value, or `null` |
 | `content_get` | `{"kind": "post" \| "page", "id": 12}`, or `{"kind": "post", "slug": "…"}` | An Entry, or `null` when the site doesn't show it |
+| `content_list` | `{"kind": "post" \| "page", "page": 1, "per_page": 20, "order": "newest" \| "oldest", "content": false}`; only `kind` is required | `{"items": […], "total": 134}`, see [below](#listing-posts-and-pages) |
+| `now` | Anything, such as `null` | `{"utc": "2026-12-21T09:30:00Z", "local": "2026-12-21T11:30:00+02:00", "timezone": "Europe/Kyiv"}`; `local` is on the site's clock |
 | `storage_get` | `{"key": "…"}` | The stored value, or `null` |
 | `storage_set` | `{"key": "…", "value": …}` | `null` |
 | `storage_delete` | `{"key": "…"}` | `null` |
 | `http_fetch` | `{"method": "GET", "url": "https://…", "headers": {…}, "body": "…"}`; only `url` is required | `{"status": 200, "headers": {…}, "body": "…"}` |
 
 `http_fetch` sends `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE` over `http` or `https` to the allowed hosts only — never to an IP address or an address with credentials — and doesn't follow redirects: the plugin gets the `3xx` and its `Location`, and a request there is checked like any other. Request and response bodies are text of up to 1 MB.
+
+What `now` says goes stale on the public site: guests' pages come from the page cache, so "3 days ago" stays as it was when the page was rendered. Show a date there, and leave the counting to a script of the plugin's.
+
+### Listing posts and pages
+
+`content_list` gives the posts or pages the site shows, a page at a time, by the date they were published. Each item has the fields of an [Entry](#the-data) without `status` and `trashed`, and with `content` only when the request says `"content": true`. A page has up to 100 items, or up to 20 with their content; asking for more is an error the plugin can handle. `total` counts all of them.
+
+To go through everything, ask for `"order": "oldest"`: something published in between lands at the end instead of moving the rest to the next page. The time limit covers the whole call, so a plugin with a lot to read does a part at a time, as the button of the example [`content-stats`](../examples/plugins/content-stats) does.
+
+```rust
+let latest = content::list(&content::ListRequest::new(Kind::Post).per_page(5))?;
+for post in &latest.items {
+    log::info(format!("{}: {}", post.published_at_local, post.title));
+}
+```
 
 ## Limits
 
@@ -521,6 +546,8 @@ action!(post_published, |post| {
 | `log::{debug, info, warn, error}` | `log`; logging never fails a handler |
 | `settings::get::<T>(key)` | `setting_get` |
 | `content::{post, post_by_slug, page}` | `content_get` |
+| `content::list(&ListRequest)` | `content_list`; `ListRequest::new(kind)`, then `.page(n)`, `.per_page(n)`, `.oldest_first()`, `.with_content()` |
+| `time::now()` | `now` |
 | `storage::{get::<T>, set, delete}` | `storage_get`, `storage_set`, `storage_delete` |
 | `http::{get, fetch}` | `http_fetch`; `response.json::<T>()` reads the body |
 
@@ -566,7 +593,8 @@ Plugins exchange JSON with the core. A filter's handler receives `{"value": …,
 | `title`, `slug` | |
 | `excerpt` | A post's excerpt as written; `null` for pages |
 | `status` | `"draft"`, `"scheduled"` or `"published"` |
-| `published_at` | When it was or will be published, or `null` |
+| `published_at` | When it was or will be published, in UTC (`2026-02-28T23:30:00Z`), or `null` |
+| `published_at_local` | The same moment on the site's clock (`2026-03-01T01:30:00+02:00`): use it for the day or month the site shows |
 | `trashed` | Whether it's in the trash |
 | `url` | Its public address while the site shows it, otherwise `null` |
 | `content` | The block document (`{"version": 1, "blocks": [...]}`) |

@@ -161,6 +161,9 @@ pub struct ListColumn {
     pub on: Vec<Kind>,
     #[serde(default = "authors")]
     pub role: Role,
+    /// Whether the rows come with the posts and pages themselves, drafts too; needs `content = ["drafts"]`...
+    #[serde(default)]
+    pub entries: bool,
 }
 
 /// Where the admin's menu shows a page...
@@ -256,7 +259,7 @@ pub const ICONS: &[&str] = &[
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Permissions {
-    /// `["read"]` to read published posts and pages...
+    /// `["read"]` to read published posts and pages, `["drafts"]` to get the ones in a list its columns are in...
     #[serde(default)]
     pub content: Vec<ContentAccess>,
     /// Its own key-value storage...
@@ -280,11 +283,16 @@ pub enum AdminAccess {
 #[serde(rename_all = "snake_case")]
 pub enum ContentAccess {
     Read,
+    Drafts,
 }
 
 impl Permissions {
     pub fn reads_content(&self) -> bool {
         self.content.contains(&ContentAccess::Read)
+    }
+
+    pub fn sees_drafts(&self) -> bool {
+        self.content.contains(&ContentAccess::Drafts)
     }
 
     pub fn has_admin_ui(&self) -> bool {
@@ -296,6 +304,9 @@ impl Permissions {
         let mut list = Vec::new();
         if self.reads_content() {
             list.push("content:read".to_owned());
+        }
+        if self.sees_drafts() {
+            list.push("content:drafts".to_owned());
         }
         if self.storage {
             list.push("storage".to_owned());
@@ -379,6 +390,30 @@ impl Manifest {
         manifest.check()?;
 
         Ok(manifest)
+    }
+
+    /// Whether it's handed posts or pages before they're published: by hooks such as `post.saved`, or by previews of
+    /// its blocks and shortcodes. No permission stands for that, so the admin is told of it before turning the
+    /// plugin on...
+    pub fn hears_of_drafts(&self) -> bool {
+        !self.blocks.is_empty()
+            || !self.shortcodes.is_empty()
+            || self.hooks.iter().any(|hook| {
+                matches!(
+                    hook.name.as_str(),
+                    "content.render"
+                        | "post.saving"
+                        | "post.saved"
+                        | "post.trashed"
+                        | "post.restored"
+                        | "post.deleted"
+                        | "page.saving"
+                        | "page.saved"
+                        | "page.trashed"
+                        | "page.restored"
+                        | "page.deleted"
+                )
+            })
     }
 
     fn check(&self) -> Result<(), ManifestError> {
@@ -532,10 +567,19 @@ impl Manifest {
             "column",
             5,
         )?;
-        match self.columns.iter().find(|column| column.on.is_empty()) {
-            Some(column) => Err(format!("the column {} is on nothing", column.name)),
-            None => Ok(()),
+        for column in &self.columns {
+            if column.on.is_empty() {
+                return Err(format!("the column {} is on nothing", column.name));
+            }
+            if column.entries && !self.permissions.sees_drafts() {
+                return Err(format!(
+                    "the column {} asks for entries, which needs content = [\"drafts\"] in [permissions]",
+                    column.name
+                ));
+            }
         }
+
+        Ok(())
     }
 
     fn check_shortcodes(&self) -> Result<(), String> {
@@ -826,6 +870,26 @@ mod tests {
         assert!(permissions.allows_host("a.b.example.org"));
         assert!(!permissions.allows_host("example.org"));
         assert!(!permissions.allows_host("badexample.org"));
+    }
+
+    #[test]
+    fn columns_with_entries_need_the_permission_for_drafts() {
+        let column = "[[column]]\nname = \"time\"\ntitle = \"Time\"\nentries = true\n";
+
+        let error = Manifest::parse(&format!("{MINIMAL}{column}")).unwrap_err();
+        assert!(error.to_string().contains("needs content = [\"drafts\"]"), "{error}");
+
+        let manifest = Manifest::parse(&format!("{MINIMAL}[permissions]\ncontent = [\"drafts\"]\n{column}")).unwrap();
+        assert!(manifest.columns[0].entries);
+        assert_eq!(manifest.permissions.list(), ["content:drafts"]);
+        assert!(!manifest.permissions.reads_content() && !manifest.hears_of_drafts());
+
+        for given in [
+            "[[hook]]\nname = \"post.saved\"\n",
+            "[[block]]\nname = \"b\"\ntitle = \"B\"\n",
+        ] {
+            assert!(Manifest::parse(&format!("{MINIMAL}{given}")).unwrap().hears_of_drafts());
+        }
     }
 
     #[test]

@@ -104,6 +104,9 @@ pub struct Entry {
     pub status: Status,
     /// When it was or will be published, in RFC 3339 (`2026-12-21T09:30:00Z`)...
     pub published_at: Option<String>,
+    /// The same moment on the site's clock (`2026-12-21T11:30:00+02:00`), for its day or month as the site shows it...
+    #[serde(default)]
+    pub published_at_local: Option<String>,
     pub trashed: bool,
     /// The public address, while the site shows the entry...
     pub url: Option<String>,
@@ -363,10 +366,12 @@ pub mod host {
         "log",
         "setting_get",
         "content_get",
+        "content_list",
         "storage_get",
         "storage_set",
         "storage_delete",
         "http_fetch",
+        "now",
     ];
 
     #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -413,6 +418,114 @@ pub mod host {
         pub id: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub slug: Option<String>,
+    }
+
+    /// `content_list`: a page of the published posts or pages...
+    #[derive(Clone, Debug, Serialize, Deserialize)]
+    pub struct ListRequest {
+        pub kind: Kind,
+        /// From 1...
+        #[serde(default = "first")]
+        pub page: u32,
+        /// 1 to 100, or to 20 with `content`...
+        #[serde(default = "twenty")]
+        pub per_page: u32,
+        #[serde(default)]
+        pub order: Order,
+        /// Whether each comes with its document...
+        #[serde(default)]
+        pub content: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum Order {
+        /// The latest published first...
+        #[default]
+        Newest,
+        /// The earliest published first: pages already read stay the same when something new is published...
+        Oldest,
+    }
+
+    fn first() -> u32 {
+        1
+    }
+
+    fn twenty() -> u32 {
+        20
+    }
+
+    impl ListRequest {
+        pub fn new(kind: Kind) -> Self {
+            Self {
+                kind,
+                page: first(),
+                per_page: twenty(),
+                order: Order::default(),
+                content: false,
+            }
+        }
+
+        pub fn page(mut self, page: u32) -> Self {
+            self.page = page;
+            self
+        }
+
+        pub fn per_page(mut self, per_page: u32) -> Self {
+            self.per_page = per_page;
+            self
+        }
+
+        pub fn oldest_first(mut self) -> Self {
+            self.order = Order::Oldest;
+            self
+        }
+
+        pub fn with_content(mut self) -> Self {
+            self.content = true;
+            self
+        }
+    }
+
+    /// What `content_list` answers...
+    #[derive(Clone, Debug, Serialize, Deserialize)]
+    pub struct Listing {
+        pub items: Vec<Listed>,
+        /// How many there are on all pages...
+        pub total: u64,
+    }
+
+    /// A published post or page in a list...
+    #[derive(Clone, Debug, Serialize, Deserialize)]
+    pub struct Listed {
+        pub kind: Kind,
+        pub id: u64,
+        pub author_id: u64,
+        pub parent_id: Option<u64>,
+        pub title: String,
+        pub slug: String,
+        pub excerpt: Option<String>,
+        pub published_at: String,
+        /// The same moment on the site's clock...
+        pub published_at_local: String,
+        pub url: String,
+        /// Only when the request asked for it...
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub content: Option<Document>,
+        /// What the plugin's own panels hold for it...
+        #[serde(default)]
+        pub meta: Meta,
+    }
+
+    /// `now`: the current moment...
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct Now {
+        /// `2026-12-21T09:30:00Z`...
+        pub utc: String,
+        /// The same moment on the site's clock: `2026-12-21T11:30:00+02:00`...
+        pub local: String,
+        /// The site's time zone, such as `Europe/Kyiv`...
+        pub timezone: String,
     }
 
     /// `http_fetch`...

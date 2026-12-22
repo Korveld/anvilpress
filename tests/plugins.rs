@@ -389,6 +389,7 @@ async fn each_hostile_call_fails_for_its_own_reason(_app: Application) -> larave
         ("post_excerpt", "oom"),
         ("post_after_content", "unreachable"),
         ("post_before_content", "may not read content"),
+        ("list_content", "may not read content"),
         ("head", "aren't allowed"),
         ("page_after_content", "more than the host reads"),
         ("post_saving", "has no storage"),
@@ -1567,6 +1568,105 @@ async fn failing_cards_and_columns_leave_the_admin_working(app: Application) -> 
         .assert_dont_see_html("javascript:");
     for column in ["loop", "buttons", "outside"] {
         list.assert_see(&format!("couldn't fill its column “The {column} column”"));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn plugins_list_what_is_published_and_tell_the_time(app: Application) -> laravel::Result<()> {
+    let mut site = app::models::SiteSettings::load().await?;
+    site.timezone = "Europe/Kyiv".to_owned();
+    site.save().await?;
+    turned_on("hello", "hello").await?;
+    let editor = User::factory().editor().create().await?;
+
+    // Three posts on the site, one of them from the first of March in Kyiv; a draft and one for later aren't listed...
+    for (slug, at) in [
+        ("second", "2026-02-28T23:30:00Z"),
+        ("first", "2026-01-05T10:00:00Z"),
+        ("third", "2026-07-01T10:00:00Z"),
+    ] {
+        let at: laravel::time::Timestamp = at.parse().unwrap();
+        Post::factory()
+            .published()
+            .state(move |post, _| {
+                post.slug(slug)
+                    .published_at(at)
+                    .content(blocks::from_markdown("The text."))
+            })
+            .create()
+            .await?;
+    }
+    Post::factory().create().await?;
+    Post::factory().scheduled().create().await?;
+    let page = async |slug: &'static str, status: Status, parent: Option<u64>| {
+        Page::factory()
+            .state(move |page, _| {
+                let page = page.slug(slug).status(status).published_at(laravel::now() - 1.day());
+                match parent {
+                    Some(parent) => page.parent_id(parent),
+                    None => page,
+                }
+            })
+            .create()
+            .await
+    };
+    let shown = page("company", Status::Published, None).await?;
+    page("team", Status::Published, Some(shown.id)).await?;
+    let hidden = page("hidden", Status::Draft, None).await?;
+    page("under-hidden", Status::Published, Some(hidden.id)).await?;
+
+    let library = async |data: serde_json::Value| {
+        app.post("/admin/p/hello/chart/library")
+            .acting_as(&editor)
+            .json(json!({ "library": data }))
+            .await
+            .json()["data"]
+            .clone()
+    };
+    let slugs = |listing: &serde_json::Value| -> Vec<String> {
+        listing["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("a listing, not {listing}"))
+            .iter()
+            .map(|item| item["slug"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    // The newest first, without their documents...
+    let all = library(json!({})).await;
+    assert_eq!(slugs(&all["posts"]), ["third", "second", "first"]);
+    assert_eq!(all["posts"]["total"], 3);
+    let second = &all["posts"]["items"][1];
+    assert_eq!(second["published_at"], "2026-02-28T23:30:00Z");
+    assert_eq!(second["published_at_local"], "2026-03-01T01:30:00+02:00");
+    assert!(second["url"].as_str().unwrap().ends_with("/blog/second"));
+    assert_eq!(second["meta"], json!({ "mood": "cheerful" }));
+    assert!(second.get("content").is_none());
+    // ...and only pages the site shows: none under a draft...
+    let mut pages = slugs(&all["pages"]);
+    pages.sort();
+    assert_eq!(pages, ["company", "team"]);
+    assert_eq!(all["now"]["timezone"], "Europe/Kyiv");
+    let (utc, local) = (&all["now"]["utc"], &all["now"]["local"]);
+    let moment = |text: &serde_json::Value| text.as_str().unwrap().parse::<laravel::time::Timestamp>().unwrap();
+    assert_eq!(moment(utc), moment(local));
+    assert!(utc.as_str().unwrap().ends_with('Z') && !local.as_str().unwrap().ends_with('Z'));
+
+    // The second page from the oldest, with the documents...
+    let next = library(json!({ "per_page": 2, "content": true })).await;
+    assert_eq!(slugs(&next["posts"]), ["third"]);
+    assert_eq!(next["posts"]["total"], 3);
+    assert_eq!(next["posts"]["items"][0]["content"]["blocks"][0]["type"], "paragraph");
+
+    // Longer pages than the host gives are an error the plugin can handle...
+    for data in [json!({ "per_page": 101 }), json!({ "per_page": 21, "content": true })] {
+        let refused = library(data).await;
+        assert!(
+            refused["posts"].as_str().unwrap().contains("with 1 to 100 entries"),
+            "{refused}"
+        );
     }
 
     Ok(())

@@ -6,6 +6,7 @@ use serde_json::json;
 #[host_fn]
 extern "ExtismHost" {
     fn content_get(input: String) -> String;
+    fn content_list(input: String) -> String;
     fn storage_set(input: String) -> String;
     fn http_fetch(input: String) -> String;
 }
@@ -40,6 +41,14 @@ pub fn post_before_content(_input: String) -> FnResult<String> {
     unsafe { content_get(json!({ "kind": "post", "id": 1 }).to_string())? };
 
     Ok(json!({ "value": "<p>read it anyway</p>" }).to_string())
+}
+
+/// Lists content without the permission to; no hook calls it, only the tests do...
+#[plugin_fn]
+pub fn list_content(_input: String) -> FnResult<String> {
+    unsafe { content_list(json!({ "kind": "post" }).to_string())? };
+
+    Ok("listed it anyway".to_owned())
 }
 
 /// Fetches from a host it wasn't allowed...

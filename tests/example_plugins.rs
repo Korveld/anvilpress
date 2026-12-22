@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use app::models::{Post, PostMeta, SiteSettings, User};
 use app::support::blocks::Document;
+use app::support::hooks::catalog::Kind;
 use app::support::plugins::runtime::Limits;
-use app::support::plugins::{InstalledPlugin, Plugins};
+use app::support::plugins::{InstalledPlugin, Plugins, widgets};
 use laravel::model::update;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -139,7 +140,7 @@ async fn reading_time_is_on_posts_and_in_their_list(app: Application) -> laravel
     assert_eq!(PostMeta::query().first_or_fail().await?.value, json!(true));
     app.get("/blog/quiet").await.assert_ok().assert_dont_see("min read");
 
-    // The setting changes what the site and the list show; a draft has nothing in the column...
+    // The setting changes what the site and the list show, where drafts have their time too...
     plugin.update_settings(json!({ "words_per_minute": 300 }).as_object().cloned().unwrap());
     app::support::page_cache::flush().await?;
     app.get("/blog/long").await.assert_see("3 min read");
@@ -148,7 +149,20 @@ async fn reading_time_is_on_posts_and_in_their_list(app: Application) -> laravel
         .assert_see("Reading time")
         .assert_see("3 min")
         .assert_see("Hidden")
-        .assert_dont_see("7 min");
+        .assert_see("7 min");
+    // ...however long the list: the rows come twenty at a time.
+    let ids = Post::factory()
+        .count(45)
+        .state(|post, _| post.content(document(json!([paragraph(900)]))))
+        .create()
+        .await?
+        .into_iter()
+        .map(|post| post.id)
+        .collect::<Vec<_>>();
+    let columns = serde_json::to_value(widgets::columns(&editor, Kind::Post, &ids).await?)?;
+    let cells = columns[0]["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 45);
+    assert!(cells.iter().all(|cell| cell.to_string().contains("3 min")), "{columns}");
     assert!(plugin.last_error().is_none(), "{:?}", plugin.last_error());
 
     plugin.disable().await?;
@@ -246,18 +260,22 @@ async fn content_stats_count_posts_by_month(app: Application) -> laravel::Result
         .assert_see("75")
         .assert_dont_see("2025-11");
 
-    // The button counts older posts, and leads on to the next hundred...
-    app.post(format!("{months}/count"))
-        .acting_as(&editor)
-        .form([("count[from]", old.id.to_string())])
+    // The button counts everything the site shows, a hundred posts at a time...
+    let count = async |batch: u32| {
+        app.post(format!("{months}/count"))
+            .acting_as(&editor)
+            .form([("count[batch]", batch.to_string())])
+            .await
+    };
+    count(1)
         .await
-        .assert_redirect();
-    let next = old.id + 100;
-    app.get(format!("{months}?from={next}"))
+        .assert_redirect()
+        .assert_session_has("status", "Counted all posts: 3.");
+    app.get(months)
         .acting_as(&editor)
         .await
         .assert_see("2025-11")
-        .assert_see(&format!("Count posts {next} to {}", next + 99));
+        .assert_see("Count all posts");
 
     // A goal, checked by the manifest and by the plugin...
     let set_goal = async |goal: &str| {
@@ -313,12 +331,41 @@ async fn content_stats_count_posts_by_month(app: Application) -> laravel::Result
     assert_eq!(latest["years"], json!([2026]));
     assert_eq!(latest["months"][1], json!({ "posts": 2, "words": 91 }));
 
+    // Counting again drops what's gone, and goes on past the first hundred...
+    let gone = Post::factory().published().count(110).create().await?;
+    count(1)
+        .await
+        .assert_redirect_contains("/admin/p/content-stats/months?batch=2");
+    app.get(format!("{months}?batch=2"))
+        .acting_as(&editor)
+        .await
+        .assert_see("Count the next posts");
+    count(2)
+        .await
+        .assert_redirect()
+        .assert_session_has("status", "Counted all posts: 112.");
+    Post::query()
+        .filter(Post::id.is_in(gone.iter().map(|post| post.id).collect::<Vec<_>>()))
+        .delete()
+        .await?;
+    count(1).await.assert_redirect();
+    let latest = year(json!({ "year": 2026 })).await;
+    assert_eq!(latest["months"][1], json!({ "posts": 2, "words": 91 }));
+
+    // The card knows what month it is on the site's clock...
+    let now = laravel::now().timestamp();
+    Post::factory()
+        .published()
+        .state(move |post, _| post.published_at(now))
+        .create()
+        .await?;
+
     app.get("/admin")
         .acting_as(&editor)
         .await
         .assert_ok()
         .assert_see("Content stats")
-        .assert_see("Posts in 2026-02")
+        .assert_see("Posts this month")
         .assert_see("The goal is 2");
     set_goal("").await.assert_redirect();
     app.get("/admin")
@@ -338,4 +385,30 @@ fn the_example_uses_the_current_bridge() {
         std::fs::read_to_string("examples/plugins/content-stats/admin/anvilpress-ui.js").unwrap(),
         "copy packages/plugin-ui/anvilpress-ui.js to the example"
     );
+}
+
+/// A month is the site's: the first minutes of March in Kyiv are still February in UTC...
+#[laravel::test]
+async fn content_stats_count_in_the_sites_time_zone(app: Application) -> laravel::Result<()> {
+    let mut site = SiteSettings::load().await?;
+    site.timezone = "Europe/Kyiv".to_owned();
+    site.save().await?;
+    let plugin = turned_on("content-stats").await?;
+    let editor = User::factory().editor().create().await?;
+    published("late", "2026-02-28T23:30:00Z", document(json!([paragraph(5)]))).await?;
+
+    let months = "/admin/p/content-stats/months";
+    app.post(format!("{months}/count"))
+        .acting_as(&editor)
+        .form([("count[batch]", "1")])
+        .await
+        .assert_redirect();
+    app.get(months)
+        .acting_as(&editor)
+        .await
+        .assert_see("2026-03")
+        .assert_dont_see("2026-02");
+    assert!(plugin.last_error().is_none(), "{:?}", plugin.last_error());
+
+    Ok(())
 }

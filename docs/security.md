@@ -79,6 +79,18 @@ Every response carries:
 Visitors who aren't signed in get no cookies and no session, and the site has no forms that change anything, so
 there is nothing to steal or forge. Their pages come from the page cache.
 
+### Plugins
+
+A plugin runs in a sandbox: no files, no environment, no network beyond the hosts its manifest names, and limits on
+time and memory. What else it reaches is a list an admin confirms before turning it on, and again when an update asks
+for more ([the plugins guide](plugins.md#permissions) describes each permission).
+
+One thing isn't a permission: **a plugin that works on posts as they're written sees drafts.** Hooks such as
+`post.saved` hand it every post that's saved, published or not, and its blocks and shortcodes get the text for the
+editor's preview. The dialog that turns such a plugin on says so. A plugin that also has a permission such as
+`http:api.example.com` could send that text there, so turn on only plugins you trust with what you haven't published
+yet.
+
 ### Dependencies
 
 CI checks the Rust and npm dependencies for known vulnerabilities on every push and once a week (`cargo audit`,

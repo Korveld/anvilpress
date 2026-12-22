@@ -3,6 +3,8 @@
 //! core knows: how a handler's value is checked ([`FilterRules`]) and how entries are made from models. The `meta` in
 //! contexts and payloads starts empty: each plugin's handler gets its own (`plugins::meta`).
 
+use std::collections::HashMap;
+
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
@@ -17,7 +19,7 @@ pub use anvilpress_plugin_api::{
 
 use super::FilterRules;
 use crate::http::handlers::blog;
-use crate::models::{Media, Page, Post, Status};
+use crate::models::{Media, Page, Post, SiteSettings, Status};
 use crate::support::blocks;
 
 /// Plain text sent back by a filter is kept within this many characters...
@@ -47,7 +49,48 @@ fn shown(status: Status, published_at: Option<Timestamp>, trashed: bool) -> bool
     status == Status::Published && published_at.is_some_and(|at| at <= laravel::now().timestamp()) && !trashed
 }
 
-pub fn entry_of_post(post: &Post) -> laravel::Result<Entry> {
+/// A moment as plugins read it, in UTC and on the site's clock...
+pub async fn moments(at: Timestamp) -> laravel::Result<(String, String)> {
+    let timezone = SiteSettings::current().await?.timezone;
+
+    Ok((
+        SiteSettings::format(at, "%Y-%m-%dT%H:%M:%SZ", "UTC")?,
+        SiteSettings::format(at, "%Y-%m-%dT%H:%M:%S%:z", &timezone)?,
+    ))
+}
+
+async fn published_moments(at: Option<Timestamp>) -> laravel::Result<(Option<String>, Option<String>)> {
+    Ok(match at {
+        Some(at) => {
+            let (utc, local) = moments(at).await?;
+            (Some(utc), Some(local))
+        }
+        None => (None, None),
+    })
+}
+
+/// The posts or pages with `ids`, whatever their status, by id...
+pub async fn entries(kind: Kind, ids: &[u64]) -> laravel::Result<HashMap<u64, Entry>> {
+    let mut entries = HashMap::with_capacity(ids.len());
+    match kind {
+        Kind::Post => {
+            for post in Post::query().filter(Post::id.is_in(ids)).get().await? {
+                entries.insert(post.id, entry_of_post(&post).await?);
+            }
+        }
+        Kind::Page => {
+            for page in Page::query().filter(Page::id.is_in(ids)).get().await? {
+                entries.insert(page.id, entry_of_page(&page).await?);
+            }
+        }
+    }
+
+    Ok(entries)
+}
+
+pub async fn entry_of_post(post: &Post) -> laravel::Result<Entry> {
+    let (published_at, published_at_local) = published_moments(post.published_at).await?;
+
     Ok(Entry {
         kind: Kind::Post,
         id: post.id,
@@ -57,7 +100,8 @@ pub fn entry_of_post(post: &Post) -> laravel::Result<Entry> {
         slug: post.slug.clone(),
         excerpt: Some(post.excerpt.clone()),
         status: status(post.status),
-        published_at: post.published_at.map(|at| at.to_string()),
+        published_at,
+        published_at_local,
         trashed: post.is_trashed(),
         url: if shown(post.status, post.published_at, post.is_trashed()) {
             Some(route!(blog::show, &post.slug)?)
@@ -70,6 +114,19 @@ pub fn entry_of_post(post: &Post) -> laravel::Result<Entry> {
 }
 
 pub async fn entry_of_page(page: &Page) -> laravel::Result<Entry> {
+    let url = if shown(page.status, page.published_at, page.is_trashed()) {
+        Some(laravel::url::to(&page.path().await?))
+    } else {
+        None
+    };
+
+    entry_of_page_at(page, url).await
+}
+
+/// A page whose address is known already, as in a list, where looking up each one's parents would add up...
+pub async fn entry_of_page_at(page: &Page, url: Option<String>) -> laravel::Result<Entry> {
+    let (published_at, published_at_local) = published_moments(page.published_at).await?;
+
     Ok(Entry {
         kind: Kind::Page,
         id: page.id,
@@ -79,13 +136,10 @@ pub async fn entry_of_page(page: &Page) -> laravel::Result<Entry> {
         slug: page.slug.clone(),
         excerpt: None,
         status: status(page.status),
-        published_at: page.published_at.map(|at| at.to_string()),
+        published_at,
+        published_at_local,
         trashed: page.is_trashed(),
-        url: if shown(page.status, page.published_at, page.is_trashed()) {
-            Some(laravel::url::to(&page.path().await?))
-        } else {
-            None
-        },
+        url,
         content: document(&page.content)?,
         meta: Meta::new(),
     })

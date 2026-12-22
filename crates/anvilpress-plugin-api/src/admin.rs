@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Kind, Meta};
+use crate::{Entry, Kind, Meta};
 
 /// The function a plugin exports to describe its admin pages...
 pub const ADMIN_PAGE: &str = "admin_page";
@@ -597,7 +597,7 @@ impl Card {
     }
 }
 
-/// What `list_column` gets, once for a whole list: which of the plugin's columns, and the posts or pages listed...
+/// What `list_column` gets, once for a whole list (for every 20 rows with `entries = true`): which of the plugin's columns, and the posts or pages listed...
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ColumnRequest {
     pub column: String,
@@ -612,6 +612,9 @@ pub struct ColumnRow {
     /// What the plugin's own panels hold for it...
     #[serde(default)]
     pub meta: Meta,
+    /// The post or page itself, drafts too, for a column with `entries = true` in the manifest...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<Entry>,
 }
 
 /// What `list_column` answers: a cell for each id, text alone, a badge or a link; an id without one stays empty...

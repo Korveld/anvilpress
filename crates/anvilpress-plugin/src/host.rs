@@ -12,10 +12,12 @@ extern "ExtismHost" {
     pub fn log(input: String) -> String;
     pub fn setting_get(input: String) -> String;
     pub fn content_get(input: String) -> String;
+    pub fn content_list(input: String) -> String;
     pub fn storage_get(input: String) -> String;
     pub fn storage_set(input: String) -> String;
     pub fn storage_delete(input: String) -> String;
     pub fn http_fetch(input: String) -> String;
+    pub fn now(input: String) -> String;
 }
 
 pub type HostFunction = unsafe fn(String) -> Result<String>;

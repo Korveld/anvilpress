@@ -14,7 +14,7 @@ use crate::support::hooks::{self, Action};
 
 #[listener]
 pub async fn post_created(event: Event<Created<Post>>) -> laravel::Result<()> {
-    let entry = catalog::entry_of_post(&event.model)?;
+    let entry = catalog::entry_of_post(&event.model).await?;
     let published = event.model.status == Status::Published;
 
     tell::<PostSaved, PostPublished, PostTrashed, PostRestored>(entry, Change::created(published)).await
@@ -30,12 +30,13 @@ pub async fn post_updated(event: Event<Updated<Post>>) -> laravel::Result<()> {
             .then(|| changes.new(Post::deleted_at).is_some()),
     };
 
-    tell::<PostSaved, PostPublished, PostTrashed, PostRestored>(catalog::entry_of_post(&event.model)?, change).await
+    tell::<PostSaved, PostPublished, PostTrashed, PostRestored>(catalog::entry_of_post(&event.model).await?, change)
+        .await
 }
 
 #[listener]
 pub async fn post_deleted(event: Event<Deleted<Post>>) -> laravel::Result<()> {
-    hooks::dispatch::<PostDeleted>(&catalog::entry_of_post(&event.model)?).await
+    hooks::dispatch::<PostDeleted>(&catalog::entry_of_post(&event.model).await?).await
 }
 
 #[listener]
