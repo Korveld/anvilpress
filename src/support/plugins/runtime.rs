@@ -6,18 +6,22 @@
 //! application's context: host functions that need the database or the HTTP client run their async work there
 //! with `block_on`.
 
+use std::pin::pin;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use extism::{CurrentPlugin, Function, Manifest as ExtismManifest, PTR, Plugin, PluginBuilder, UserData, Val, Wasm};
 use serde_json::{Map, Value, json};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, oneshot};
 
 use super::host;
 use super::manifest::{Panel, Permissions};
 
 /// Instances of one plugin that may run at the same time; calls beyond wait for one to finish...
 const MAX_INSTANCES: usize = 4;
+
+/// How often a call that's out of time is told to stop, until it does...
+const CANCEL_INTERVAL: Duration = Duration::from_millis(5);
 
 /// A plugin's answer is read back only up to this size...
 pub const MAX_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
@@ -107,28 +111,51 @@ impl Runtime {
 
         let runtime = Arc::clone(self);
         let function = function.to_owned();
-        laravel::task::spawn_blocking(move || {
+        let (starting, started) = oneshot::channel();
+        let mut call = pin!(laravel::task::spawn_blocking(move || {
             let mut plugin = runtime.checkout()?;
-            let result = plugin
+            if Instant::now() >= deadline {
+                return Err("timeout".to_owned());
+            }
+            // Nobody listens when the request is gone; Extism's own time limit still ends the call...
+            let _ = starting.send(plugin.cancel_handle());
+            let output = plugin
                 .call_with_host_context::<&[u8], &[u8], _>(&function, &input, CallContext { deadline })
                 .map(<[u8]>::to_vec)
-                .map_err(|error| error.root_cause().to_string());
+                .map_err(|error| error.root_cause().to_string())?;
 
-            match &result {
-                Ok(output) if output.len() > MAX_OUTPUT_BYTES => {
-                    return Err(format!(
-                        "the plugin answered with {} bytes, more than the host reads",
-                        output.len()
-                    ));
+            Ok((plugin, output))
+        }));
+
+        // Extism counts its time limit from the start of the function, so what's left of this call's is kept here...
+        let finished = tokio::select! {
+            finished = &mut call => finished,
+            () = tokio::time::sleep_until(deadline.into()) => {
+                let handle = started.await.ok();
+                loop {
+                    // Again until the call ends: Extism ignores it while the instance is still being prepared...
+                    if let Some(handle) = &handle {
+                        let _ = handle.cancel();
+                    }
+                    tokio::select! {
+                        finished = &mut call => break finished,
+                        () = tokio::time::sleep(CANCEL_INTERVAL) => {}
+                    }
                 }
-                Ok(_) => runtime.give_back(plugin),
-                Err(_) => drop(plugin),
             }
+        };
+        let (plugin, output) = finished.map_err(|error| error.to_string())??;
 
-            result
-        })
-        .await
-        .map_err(|error| error.to_string())?
+        if output.len() > MAX_OUTPUT_BYTES {
+            return Err(format!(
+                "the plugin answered with {} bytes, more than the host reads",
+                output.len()
+            ));
+        }
+        // Only now, so that cancelling this call can't reach the instance's next one...
+        self.give_back(plugin);
+
+        Ok(output)
     }
 
     fn checkout(&self) -> Result<Plugin, String> {

@@ -482,7 +482,7 @@ Each call into a plugin runs under limits an admin sets for the whole site:
 
 | Limit | Default | Setting |
 | --- | --- | --- |
-| Time for one call, host functions included | 1 second | `PLUGIN_TIMEOUT_MS` |
+| Time for one call, host functions and waiting for a free instance included | 1 second | `PLUGIN_TIMEOUT_MS` |
 | Memory of one instance | 32 MB | `PLUGIN_MEMORY_MB` |
 | Calls in a row that may fail before the plugin is turned off | 5 | `PLUGIN_MAX_FAILURES` |
 
