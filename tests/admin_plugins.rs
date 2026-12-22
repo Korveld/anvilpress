@@ -10,7 +10,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 
 const GREETING: &str = r#"<p class="greeter">Greetings from a plugin</p>"#;
-const PERMISSIONS: [&str; 3] = ["content:read", "storage", "http:api.example.com"];
+const PERMISSIONS: [&str; 4] = ["content:read", "storage", "http:api.example.com", "admin:ui"];
 
 /// A post with greeter's block after its own text...
 async fn post() -> laravel::Result<Post> {
@@ -53,6 +53,7 @@ async fn admins_see_installed_and_broken_plugins(app: Application) -> laravel::R
         .assert_see("Read published posts and pages")
         .assert_see("Keep data of its own")
         .assert_see("Send requests to api.example.com")
+        .assert_see("Show pages with its own scripts in the admin, apart from the admin itself")
         .assert_see("Blocks")
         .assert_see("Greeting")
         .assert_see("Admin pages")
@@ -102,7 +103,10 @@ async fn a_plugin_is_turned_on_with_its_permissions_confirmed_and_off_again(app:
     assert!(row.enabled);
     let mut confirmed = row.permissions.0.clone();
     confirmed.sort();
-    assert_eq!(confirmed, ["content:read", "http:api.example.com", "storage"]);
+    assert_eq!(
+        confirmed,
+        ["admin:ui", "content:read", "http:api.example.com", "storage"]
+    );
 
     // The cached page went with it...
     app.get("/blog/hello")
@@ -140,7 +144,7 @@ async fn a_plugin_is_turned_on_with_its_permissions_confirmed_and_off_again(app:
         .await
         .assert_see("Turned on a plugin")
         .assert_see("Turned off a plugin")
-        .assert_see("Permissions: content:read, storage, http:api.example.com");
+        .assert_see("Permissions: content:read, storage, http:api.example.com, admin:ui");
 
     Ok(())
 }

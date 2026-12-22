@@ -54,6 +54,8 @@ pub enum PluginError {
     Module(String),
     #[error("the plugin handles {hook} but exports no function {export}")]
     MissingExport { hook: String, export: String },
+    #[error("the page {page} shows admin/{file}, which isn't there")]
+    MissingFrame { page: String, file: String },
     #[error("another plugin is already installed as {0}")]
     DuplicateSlug(String),
     #[error(transparent)]
@@ -127,7 +129,7 @@ impl InstalledPlugin {
         if !manifest.shortcodes.is_empty() {
             needed.push(("shortcodes".to_owned(), RENDER_SHORTCODE.to_owned()));
         }
-        if !manifest.pages.is_empty() {
+        if manifest.pages.iter().any(|page| page.frame.is_none()) {
             needed.push(("admin pages".to_owned(), ADMIN_PAGE.to_owned()));
         }
         if manifest.pages.iter().any(|page| !page.actions.is_empty()) {
@@ -136,6 +138,16 @@ impl InstalledPlugin {
         for (hook, export) in needed {
             if !runtime.exports(&export) {
                 return Err(PluginError::MissingExport { hook, export });
+            }
+        }
+        for page in &manifest.pages {
+            if let Some(file) = &page.frame
+                && !directory.join("admin").join(file).is_file()
+            {
+                return Err(PluginError::MissingFrame {
+                    page: page.slug.clone(),
+                    file: file.clone(),
+                });
             }
         }
 
@@ -154,6 +166,15 @@ impl InstalledPlugin {
 
     /// A file in the plugin's `assets/`, or nothing for a path that would leave it...
     pub fn asset(&self, path: &str) -> Option<PathBuf> {
+        self.file_in("assets", path)
+    }
+
+    /// A file in the plugin's `admin/`, which its pages' frames load, or nothing for a path that would leave it...
+    pub fn ui_file(&self, path: &str) -> Option<PathBuf> {
+        self.file_in("admin", path)
+    }
+
+    fn file_in(&self, folder: &str, path: &str) -> Option<PathBuf> {
         let parts: Vec<&str> = path.split('/').collect();
         let valid = parts
             .iter()
@@ -162,7 +183,7 @@ impl InstalledPlugin {
         valid.then(|| {
             parts
                 .iter()
-                .fold(self.directory.join("assets"), |path, part| path.join(part))
+                .fold(self.directory.join(folder), |path, part| path.join(part))
         })
     }
 

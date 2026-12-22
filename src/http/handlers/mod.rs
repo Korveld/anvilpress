@@ -4,6 +4,7 @@ pub mod category_archives;
 pub mod feeds;
 pub mod home;
 pub mod plugin_assets;
+pub mod plugin_ui;
 pub mod robots;
 pub mod search;
 pub mod site_pages;

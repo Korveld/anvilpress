@@ -1,5 +1,6 @@
 //! Plugins' own pages in the admin: their items in the menu, and what the plugin describes them with. A plugin answers
-//! with components (`anvilpress_plugin_api::admin`), never HTML; they're checked here (links stay in the admin, forms
+//! with components (`anvilpress_plugin_api::admin`), never HTML (a page of its own HTML is a sandboxed frame, `Frame`);
+//! they're checked here (links stay in the admin, forms
 //! and buttons name actions and fields the manifest declares) and drawn by `admin.plugins.page` with the admin's own
 //! macros, which escape every text.
 
@@ -92,6 +93,15 @@ fn path(plugin: &str, page: &str) -> String {
     format!("/admin/p/{plugin}/{page}")
 }
 
+/// A page of the plugin's own HTML and scripts, for the template's `<iframe sandbox>` and the script beside it
+/// (`resources/js/plugins/frame.ts`), which answers the frame's messages...
+#[derive(Debug, Serialize)]
+pub struct Frame {
+    src: String,
+    plugin: String,
+    page: String,
+}
+
 /// A page's components as the template draws them, with every address worked out...
 #[derive(Debug, Serialize)]
 pub struct View<'a> {
@@ -170,6 +180,15 @@ impl InstalledPlugin {
         self.manifest.pages.iter().find(|page| page.slug == slug)
     }
 
+    /// The frame of a page that has one...
+    pub fn frame(&self, page: &AdminPage) -> Option<Frame> {
+        page.frame.as_ref().map(|file| Frame {
+            src: laravel::url::to(&format!("/plugin-ui/{}/{file}", self.slug)),
+            plugin: self.slug.clone(),
+            page: page.slug.clone(),
+        })
+    }
+
     /// Asks the plugin for one of its pages...
     pub async fn describe_page<'a>(
         &'a self,
@@ -213,6 +232,7 @@ impl InstalledPlugin {
                         .to
                         .map(|link| Checker { plugin: self, page }.link(&link))
                         .transpose()?,
+                    data: done.data,
                 },
                 admin::ActionReply::Errors(errors) if errors.is_empty() => {
                     return Err("errors without a message".to_owned());
@@ -229,6 +249,7 @@ pub enum Outcome {
     Done {
         message: Option<String>,
         to: Option<String>,
+        data: Option<Value>,
     },
     /// Messages by field...
     Refused(BTreeMap<String, String>),

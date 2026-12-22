@@ -121,6 +121,13 @@ AnvilPress sends two policies:
 Both forbid plugins (`object-src 'none'`), framing by other sites (`frame-ancestors 'self'`), changing the page's base
 address and sending forms to other sites. Neither allows `eval` or inline `style="…"` and `onclick="…"` attributes.
 
+A plugin's own page in the admin (the permission `admin:ui`) gets a third, stricter policy. It is shown in a sandboxed
+frame without an origin, so its scripts can't read the admin's page, cookies or tokens, and `connect-src 'none'` keeps
+them off the network. It asks the admin for things over a small bridge, which checks every message; the plugin's
+actions are sent by the admin itself, with the signed-in person's role checked as for any form. The frame's policy is
+sent whatever `CSP` says, but it's the admin's own policy that stops a frame from opening another site: keep `CSP=on`
+if you use such plugins.
+
 For theme authors this means: scripts and styles go in the theme's `assets/` and are linked with `theme_asset(..)`;
 no inline `<script>`, `<style>`, `style="…"` or `on…` handlers, and no fonts or scripts from other sites. The
 [themes guide](themes.md#scripts-styles-and-the-content-security-policy) has the details.

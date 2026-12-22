@@ -1,6 +1,6 @@
 ;; A plugin in WebAssembly's text format, which loads without a build step, for the tests of the admin's plugins
 ;; page, plugins' pages and the editor: its block renders a fixed paragraph, its admin page is always the same, and
-;; every action of that page is done.
+;; every action is done, with the same data for its page in a frame (`admin/`).
 (module
   (import "extism:host/env" "alloc" (func $alloc (param i64) (result i64)))
   (import "extism:host/env" "store_u8" (func $store_u8 (param i64 i32)))
@@ -8,7 +8,7 @@
   (memory 1)
   (data (i32.const 0) "{\"html\":\"<p class=\\\"greeter\\\">Greetings from a plugin</p>\"}")
   (data (i32.const 59) "{\"components\":[{\"type\":\"alert\",\"text\":\"Greetings are going out.\"},{\"type\":\"form\",\"action\":\"greet\",\"title\":\"Send a greeting\",\"submit\":\"Send\"},{\"type\":\"buttons\",\"items\":[{\"label\":\"Stop greeting\",\"action\":\"stop\",\"variant\":\"danger\",\"confirm\":{\"title\":\"Stop greeting?\",\"message\":\"Readers will miss it.\"}}]}]}")
-  (data (i32.const 362) "{\"done\":{\"message\":\"The greeter did it.\"}}")
+  (data (i32.const 362) "{\"done\":{\"message\":\"The greeter did it.\",\"data\":{\"greetings\":[3,5,8]}}}")
   (func $answer (param $start i32) (param $length i32) (result i32)
     (local $offset i64)
     (local $index i32)
@@ -25,4 +25,4 @@
     (i32.const 0))
   (func (export "render_block") (result i32) (call $answer (i32.const 0) (i32.const 59)))
   (func (export "admin_page") (result i32) (call $answer (i32.const 59) (i32.const 303)))
-  (func (export "admin_action") (result i32) (call $answer (i32.const 362) (i32.const 42))))
+  (func (export "admin_action") (result i32) (call $answer (i32.const 362) (i32.const 71))))

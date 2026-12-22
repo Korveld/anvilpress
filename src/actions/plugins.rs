@@ -135,8 +135,8 @@ pub async fn save_settings(
 }
 
 /// Checks what a plugin's page sent against the action's fields and has the plugin carry it out. The plugin may have
-/// changed what it shows on the site, so the cached pages go; the log names the action, never its data. The inner
-/// error is the plugin's failure.
+/// changed what it shows on the site, so the cached pages go; the log names the action, never its data. An action the
+/// manifest calls `read_only` does neither. The inner error is the plugin's failure.
 pub async fn run_page_action(
     plugin: &Arc<InstalledPlugin>,
     page: &AdminPage,
@@ -150,7 +150,9 @@ pub async fn run_page_action(
     };
 
     let outcome = plugin.carry_out(page, action, user, data).await;
-    if let Ok(Outcome::Done { .. }) = &outcome {
+    if let Ok(Outcome::Done { .. }) = &outcome
+        && !action.read_only
+    {
         page_cache::flush().await?;
         let row = Plugin::for_slug(&plugin.slug).await?;
         activity::record(

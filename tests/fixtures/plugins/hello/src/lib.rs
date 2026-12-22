@@ -178,6 +178,23 @@ admin_action!(|request| {
             storage::set("notes", &notes)?;
             Ok(ActionReply::done("Note added."))
         }
+        "count" => {
+            let kind = request.data.get("kind").and_then(|kind| kind.as_str());
+            let count = notes
+                .iter()
+                .filter(|note| kind.is_none_or(|kind| note.kind == kind))
+                .count();
+            Ok(ActionReply::data(
+                serde_json::json!({ "notes": count, "for": request.user.name }),
+            ))
+        }
+        "clear" => {
+            if notes.is_empty() {
+                return Err(Error::msg("the notebook burned"));
+            }
+            storage::set("notes", &Vec::<Note>::new())?;
+            Ok(ActionReply::done("Notes cleared.").to(Link::page("notes")))
+        }
         _ => {
             let before = notes.len();
             notes.retain(|note| Some(note.id) != request.data["id"].as_u64());

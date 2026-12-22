@@ -68,10 +68,22 @@ fn install(root: &Path, slug: &str, fixture: &str, manifest: Option<&str>) {
         }
     }
     std::fs::copy(modules().join(format!("{fixture}.wasm")), directory.join("plugin.wasm")).unwrap();
-    if let Ok(entries) = std::fs::read_dir(source.join("assets")) {
-        std::fs::create_dir_all(directory.join("assets")).unwrap();
-        for entry in entries.flatten() {
-            std::fs::copy(entry.path(), directory.join("assets").join(entry.file_name())).unwrap();
+    for folder in ["assets", "admin"] {
+        copy_folder(&source.join(folder), &directory.join(folder));
+    }
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return;
+    };
+    std::fs::create_dir_all(to).unwrap();
+    for entry in entries.flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
         }
     }
 }
@@ -950,4 +962,172 @@ async fn a_plugin_turned_off_by_its_failing_action_leads_back_to_the_dashboard(
     assert!(!hostile.is_enabled());
 
     Ok(())
+}
+
+#[laravel::test]
+async fn a_page_of_the_plugins_own_scripts_is_a_sandboxed_frame(app: Application) -> laravel::Result<()> {
+    let hello = turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+
+    app.get("/admin/p/hello/chart")
+        .acting_as(&author)
+        .await
+        .assert_ok()
+        .assert_view_is("admin.plugins.page")
+        .assert_see_html(r#"/plugin-ui/hello/chart/index.html""#)
+        .assert_see_html(r#"sandbox="allow-scripts allow-forms""#)
+        .assert_dont_see_html("allow-same-origin")
+        .assert_see_html(r#"data-page="chart""#);
+
+    // The files need nobody signed in, and stay in the sandbox when opened by themselves...
+    for (file, kind) in [("index.html", "text/html"), ("bars.svg", "image/svg+xml")] {
+        let response = app.get(format!("/plugin-ui/hello/chart/{file}")).await;
+        response
+            .assert_ok()
+            .assert_header("access-control-allow-origin", "*")
+            .assert_header("cache-control", "no-cache")
+            .assert_header("x-content-type-options", "nosniff")
+            .assert_header_missing("set-cookie");
+        assert!(response.header("content-type").unwrap().starts_with(kind));
+        let policy = response.header("content-security-policy").unwrap();
+        let directives: Vec<&str> = policy.split("; ").collect();
+        for directive in [
+            "sandbox allow-scripts allow-forms",
+            "default-src 'none'",
+            "script-src 'self'",
+            "connect-src 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'self'",
+        ] {
+            assert!(
+                directives.contains(&directive),
+                "{file}: {directive} is missing from {policy}"
+            );
+        }
+    }
+
+    for path in [
+        "chart/missing.html",
+        "plugin.toml",
+        "../plugin.toml",
+        "%2e%2e/plugin.toml",
+        "chart/..%2f..%2fplugin.wasm",
+        "chart",
+    ] {
+        app.get(format!("/plugin-ui/hello/{path}")).await.assert_not_found();
+    }
+
+    hello.disable().await?;
+    app.get("/plugin-ui/hello/chart/index.html").await.assert_not_found();
+    app.get("/admin/p/hello/chart")
+        .acting_as(&author)
+        .await
+        .assert_not_found();
+    // A plugin without the permission has no such files, whatever its folder holds...
+    turned_on("hostile", "hostile").await?;
+    app.get("/plugin-ui/hostile/index.html").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_frames_calls_are_actions_answered_as_json(app: Application) -> laravel::Result<()> {
+    let hello = turned_on("hello", "hello").await?;
+    let author = User::factory().create().await?;
+    let call = |action: &str, body: serde_json::Value| {
+        app.post(format!("/admin/p/hello/chart/{action}"))
+            .json(body)
+            .acting_as(&author)
+    };
+
+    app.post("/admin/p/hello/notes/add")
+        .acting_as(&author)
+        .form([("add[text]", "One"), ("add[kind]", "task")])
+        .await
+        .assert_redirect();
+    let logged = page_actions_logged().await?;
+
+    // Looking something up leaves the cached pages and the log alone...
+    app.get("/").await;
+    app.get("/").await.assert_header("x-page-cache", "hit");
+    let response = call("count", json!({ "count": { "kind": "task" } })).await;
+    response.assert_ok();
+    assert_eq!(
+        response.json(),
+        json!({ "message": null, "to": null, "data": { "notes": 1, "for": author.name } })
+    );
+    app.get("/").await.assert_header("x-page-cache", "hit");
+    assert_eq!(page_actions_logged().await?, logged);
+
+    let refused = call("count", json!({ "count": { "kind": "secret" } })).await;
+    refused.assert_status(422);
+    assert_eq!(
+        refused.json(),
+        json!({
+            "message": "Choose one of the options for Kind.",
+            "errors": { "kind": "Choose one of the options for Kind." },
+        })
+    );
+
+    // Changing something doesn't, and the page it leads to says what was done...
+    let done = call("clear", json!({ "clear": {} })).await;
+    done.assert_ok().assert_session_has("status", "Notes cleared.");
+    let answer = done.json();
+    assert!(
+        answer["to"].as_str().unwrap().ends_with("/admin/p/hello/notes"),
+        "{answer}"
+    );
+    app.get("/").await.assert_header("x-page-cache", "miss");
+    assert_eq!(page_actions_logged().await?, logged + 1);
+
+    let failed = call("clear", json!({ "clear": {} })).await;
+    failed.assert_status(502);
+    assert_eq!(
+        failed.json(),
+        json!({ "message": "Hello couldn't do that: something went wrong in the plugin." })
+    );
+
+    call("missing", json!({})).await.assert_not_found();
+    hello.disable().await?;
+    call("count", json!({ "count": {} })).await.assert_not_found();
+
+    Ok(())
+}
+
+#[test]
+fn a_frame_that_isnt_there_or_isnt_allowed_keeps_the_plugin_from_loading() {
+    let root = folder();
+    let manifest = std::fs::read_to_string(Path::new(FIXTURES).join("hello/plugin.toml")).unwrap();
+
+    install(
+        &root,
+        "no-file",
+        "hello",
+        Some(&manifest.replace("chart/index.html", "gone.html")),
+    );
+    let error = InstalledPlugin::load(&root.join("no-file"), limits(5_000, 5))
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("admin/gone.html"), "{error}");
+
+    install(
+        &root,
+        "no-right",
+        "hello",
+        Some(&manifest.replace("admin = [\"ui\"]\n", "")),
+    );
+    let error = InstalledPlugin::load(&root.join("no-right"), limits(5_000, 5))
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("needs admin = [\"ui\"]"), "{error}");
+}
+
+/// Plugins copy the bridge's client; the fixture's copy is the one the package has...
+#[test]
+fn the_fixture_uses_the_current_bridge() {
+    assert_eq!(
+        std::fs::read_to_string("packages/plugin-ui/anvilpress-ui.js").unwrap(),
+        std::fs::read_to_string("tests/fixtures/installed-plugins/greeter/admin/anvilpress-ui.js").unwrap(),
+        "copy packages/plugin-ui/anvilpress-ui.js to the fixture"
+    );
 }

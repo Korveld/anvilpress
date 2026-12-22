@@ -6,8 +6,8 @@ use laravel::session::StartSession;
 
 use crate::http::handlers::admin::{categories, menus, pages, posts, tags, users};
 use crate::http::handlers::{
-    admin, blog, category_archives, feeds, home, plugin_assets, robots, search, site_pages, sitemaps, tag_archives,
-    theme_assets,
+    admin, blog, category_archives, feeds, home, plugin_assets, plugin_ui, robots, search, site_pages, sitemaps,
+    tag_archives, theme_assets,
 };
 use crate::http::middleware::{
     canonical_page, remember_activity_source, serve_cached_pages, share_admin_context, share_site_settings,
@@ -40,6 +40,10 @@ pub fn routes(route: &mut Router) {
         .without_middleware::<PreventRequestForgery>();
     route
         .get("/plugins/{plugin}/{*path}", plugin_assets::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
+        .get("/plugin-ui/{plugin}/{*path}", plugin_ui::show)
         .without_middleware::<StartSession>()
         .without_middleware::<PreventRequestForgery>();
 

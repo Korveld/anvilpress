@@ -6,6 +6,7 @@ author = "The AnvilPress contributors"
 license = "MIT"
 
 [permissions]
+admin = ["ui"]
 content = ["read"]
 storage = true
 http = ["api.example.com"]
@@ -126,3 +127,22 @@ role = "author"
 slug = "limits"
 title = "Greeting limits"
 menu = "settings"
+
+[[page]]
+slug = "chart"
+title = "Greeting chart"
+role = "author"
+frame = "chart/index.html"
+
+[[page.action]]
+name = "count"
+read_only = true
+
+[[page.action.field]]
+key = "kind"
+label = "Kind"
+type = "select"
+options = [{ value = "idea", label = "Idea" }, { value = "task", label = "Task" }]
+
+[[page.action]]
+name = "clear"

@@ -529,14 +529,32 @@ pub struct Done {
     pub message: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<Link>,
+    /// What the script of a page with a frame gets from its `call`; other pages have no use for it...
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 impl ActionReply {
     pub fn done(message: impl Into<String>) -> Self {
         Self::Done(Done {
             message: Some(message.into()),
-            to: None,
+            ..Done::default()
         })
+    }
+
+    /// Answers a frame's `call` with data, saying nothing to the person...
+    pub fn data(data: impl Into<Value>) -> Self {
+        Self::Done(Done::default()).with_data(data)
+    }
+
+    pub fn with_data(self, data: impl Into<Value>) -> Self {
+        match self {
+            Self::Done(done) => Self::Done(Done {
+                data: Some(data.into()),
+                ..done
+            }),
+            errors => errors,
+        }
     }
 
     /// Opens `link` after the action...
@@ -592,6 +610,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(ActionReply::done("Saved.").to(Link::admin("/admin/posts"))).unwrap(),
             json!({ "done": { "message": "Saved.", "to": { "admin": "/admin/posts" } } })
+        );
+        assert_eq!(
+            serde_json::to_value(ActionReply::data(json!([1, 2]))).unwrap(),
+            json!({ "done": { "data": [1, 2] } })
         );
     }
 

@@ -18,6 +18,7 @@
     "include": [
         "resources/js/**/*.ts",
         "resources/js/**/*.tsx",
+        "packages/**/*.ts",
         "tests/browser/**/*.ts",
         "vite.config.ts",
         "playwright.config.ts"

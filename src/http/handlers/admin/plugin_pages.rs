@@ -27,6 +27,11 @@ pub async fn show(
     let page = plugin.page(&page).or_abort(404)?;
     user.authorize(PluginPolicy::open_page, page).await?;
 
+    if let Some(frame) = plugin.frame(page) {
+        let (name, title) = (&plugin.manifest.name, &page.title);
+        return Ok(view("admin.plugins.page", data! { name, title, frame }));
+    }
+
     let query = AnyQuery::<BTreeMap<String, String>>::try_from_uri(request.uri())
         .map(|AnyQuery(query)| query.into_iter().take(MAX_QUERY).collect())
         .unwrap_or_default();

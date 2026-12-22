@@ -1,6 +1,8 @@
 {% extends "admin.layouts.app" %}
 
-{# A plugin's page: its components, checked by `support::plugins::pages`, drawn with the admin's own macros. #}
+{# A plugin's page: its components, checked by `support::plugins::pages`, drawn with the admin's own
+   macros; or its own HTML in a frame that can reach nothing of the admin but `resources/js/plugins/frame.ts`. #}
+{% from "admin.components.icons" import icon %}
 
 {% block title %}{{ title }}{% endblock %}
 
@@ -29,6 +31,27 @@
             <p class="mt-1 text-fg-secondary">Something went wrong in the plugin. The rest of the admin works as before.</p>
             {%- if reason %}<p class="mt-3 break-words font-mono text-xs text-fg">{{ reason }}</p>{% endif %}
         </section>
+    {%- elif frame %}
+        <div x-data="pluginFrame" data-plugin="{{ frame.plugin }}" data-page="{{ frame.page }}">
+            <iframe x-ref="frame"
+                    src="{{ frame.src }}"
+                    title="{{ title }}"
+                    sandbox="allow-scripts allow-forms"
+                    referrerpolicy="no-referrer"
+                    class="block h-96 w-full"></iframe>
+            {#- What the plugin says over the admin always carries its name, so it can't pass for the admin. #}
+            <div role="status" class="fixed right-6 bottom-6 z-50 flex w-80 max-w-[calc(100vw-3rem)] flex-col gap-3">
+                <template x-for="toast in toasts" x-bind:key="toast.id">
+                    <div class="flex items-start gap-3 rounded-lg border bg-surface px-4 py-3 text-sm shadow-lg" x-bind:class="toastClasses(toast)">
+                        <div class="min-w-0 flex-1">
+                            <p class="text-xs font-medium text-fg-muted">{{ name }}</p>
+                            <p class="mt-0.5 break-words text-fg" x-text="toast.message"></p>
+                        </div>
+                        <button type="button" aria-label="Dismiss" x-on:click="dismiss(toast.id)" class="rounded p-1 text-fg-muted hover:bg-elevated hover:text-fg">{{ icon("x") }}</button>
+                    </div>
+                </template>
+            </div>
+        </div>
     {%- else %}
         {#- Errors no control on the page shows: of buttons, hidden fields and the plugin itself. #}
         {%- for field, messages in (errors or {})|items if field not in content.shown %}

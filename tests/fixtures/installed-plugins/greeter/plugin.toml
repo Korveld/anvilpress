@@ -10,6 +10,7 @@ homepage = "https://example.com/greeter"
 content = ["read"]
 storage = true
 http = ["api.example.com"]
+admin = ["ui"]
 
 [[block]]
 name = "greeting"
@@ -83,3 +84,23 @@ max_length = 40
 
 [[page.action]]
 name = "stop"
+
+[[page]]
+slug = "desk"
+title = "Greeting desk"
+role = "editor"
+frame = "desk.html"
+
+[[page.action]]
+name = "count"
+read_only = true
+
+[[page.action]]
+name = "greet"
+
+[[page.action.field]]
+key = "name"
+label = "Name"
+type = "string"
+required = true
+max_length = 40

@@ -64,3 +64,107 @@ test('an admin turns a plugin on, and its block goes into a post from the block 
     await page.goto(`/blog/${title.toLowerCase().replace(/\s+/g, '-')}`);
     await expect(page.locator('.content .greeter')).toHaveCount(0);
 });
+
+test("a plugin's own page runs in a frame that reaches the admin only over the bridge", async ({
+    page,
+    cspViolations,
+}) => {
+    await signIn(page);
+    await page.goto('/admin/plugins');
+    await page.getByRole('button', { name: 'Turn on Greeter' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Turn on' }).click();
+    await expect(page.getByText('Greeter is on.')).toBeVisible();
+
+    await page.getByRole('group', { name: 'Greeter' }).getByRole('link', { name: 'Greeting desk' }).click();
+    const desk = page.frameLocator('iframe[title="Greeting desk"]');
+    const toasts = page.getByRole('status');
+
+    // A call's data, a refused field, and what an action says...
+    await expect(desk.locator('#count')).toHaveText('3, 5, 8');
+    await expect(toasts.getByText('The greeter did it.')).toBeVisible();
+    await toasts.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(toasts.getByText('The greeter did it.')).toHaveCount(0);
+    await desk.getByRole('button', { name: 'Greet' }).click();
+    await expect(desk.getByRole('alert')).toHaveText('Name is required.');
+    await desk.getByLabel('Name').fill('Ada');
+    await desk.getByRole('button', { name: 'Greet' }).click();
+    await expect(toasts.getByText('The greeter did it.')).toBeVisible();
+    await desk.getByRole('button', { name: 'Wave' }).click();
+    await expect(toasts.getByText('Hello, <b>admin</b>.')).toBeVisible();
+
+    // The frame grows with the page, and follows the theme...
+    const iframe = page.locator('iframe[title="Greeting desk"]');
+    await desk.getByRole('button', { name: 'Show more' }).click();
+    await expect.poll(async () => (await iframe.boundingBox())?.height).toBeGreaterThan(900);
+    await page.getByRole('button', { name: 'Dark theme' }).click();
+    await expect(desk.locator('body')).toHaveCSS('background-color', 'rgb(9, 9, 11)');
+    await page.getByRole('button', { name: 'Light theme' }).click();
+    await expect(desk.locator('body')).toHaveCSS('background-color', 'rgb(250, 250, 250)');
+    await page.getByRole('button', { name: 'System theme' }).click();
+
+    // Nothing of the admin is within reach of the plugin's scripts...
+    const frame = page.frames().find((candidate) => candidate.url().includes('/plugin-ui/greeter/'));
+    if (!frame) throw new Error('the frame is not there');
+    const attempts = await frame.evaluate(async () => {
+        const attempt = async (what: () => unknown) => {
+            try {
+                await what();
+                return 'reached';
+            } catch (error) {
+                return (error as Error).name;
+            }
+        };
+
+        return {
+            origin: window.origin,
+            cookie: await attempt(() => document.cookie),
+            storage: await attempt(() => localStorage.length),
+            document: await attempt(() => window.parent.document.body),
+            network: await attempt(() => fetch('/admin/posts')),
+        };
+    });
+    expect(attempts).toEqual({
+        origin: 'null',
+        cookie: 'SecurityError',
+        storage: 'SecurityError',
+        document: 'SecurityError',
+        network: 'TypeError',
+    });
+    // The refused request is the violation this scenario means to cause...
+    await expect.poll(() => cspViolations.length).toBeGreaterThan(0);
+    expect(cspViolations.filter((violation) => !violation.includes('/admin/posts'))).toEqual([]);
+    cspViolations.length = 0;
+
+    // A message from another window isn't the plugin's...
+    await page.evaluate(() => {
+        window.postMessage({ anvilpress: 1, type: 'notify', message: 'Forged' }, '*');
+        window.postMessage({ anvilpress: 1, type: 'navigate', link: { admin: '/admin/users' } }, '*');
+    });
+    // ...and the plugin's own can't lead out of the admin, only around it.
+    await desk.getByRole('button', { name: 'Leave the admin' }).click();
+    await desk.getByRole('button', { name: 'Wave' }).click();
+    await expect(toasts.getByText('Hello, <b>admin</b>.').last()).toBeVisible();
+    await expect(page.getByText('Forged')).toHaveCount(0);
+    await expect(page).toHaveURL(/\/admin\/p\/greeter\/desk$/);
+    await desk.getByRole('button', { name: 'See drafts' }).click();
+    await expect(page).toHaveURL(/\/admin\/posts\?status=draft$/);
+
+    // Nor can the frame take what it knows to another site by going there...
+    await page.goBack();
+    await expect(desk.locator('#count')).toHaveText('3, 5, 8');
+    await page
+        .frames()
+        .find((candidate) => candidate.url().includes('/plugin-ui/greeter/'))
+        ?.evaluate(() => void setTimeout(() => location.assign('https://evil.example/?notes'), 0));
+    await expect.poll(() => cspViolations.some((violation) => violation.includes('evil.example'))).toBe(true);
+    cspViolations.length = 0;
+
+    // Opened by itself, the document is as cut off as in its frame...
+    await page.goto('/plugin-ui/greeter/desk.html');
+    expect(await page.evaluate(() => window.origin)).toBe('null');
+
+    await page.goto('/admin/plugins');
+    await page.getByRole('button', { name: 'Turn off' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
+    await expect(page.getByText('Greeter is off.')).toBeVisible();
+});

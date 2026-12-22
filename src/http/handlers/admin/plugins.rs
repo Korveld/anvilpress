@@ -103,6 +103,7 @@ fn describe(permission: &str) -> String {
     match permission.split_once(':') {
         Some(("content", "read")) => "Read published posts and pages".to_owned(),
         Some(("http", host)) => format!("Send requests to {host}"),
+        Some(("admin", "ui")) => "Show pages with its own scripts in the admin, apart from the admin itself".to_owned(),
         None if permission == "storage" => "Keep data of its own".to_owned(),
         _ => permission.to_owned(),
     }

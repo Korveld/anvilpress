@@ -90,6 +90,10 @@ pub struct AdminPage {
     /// The least a person must be to open the page and send its actions; admins only unless it says otherwise...
     #[serde(default = "admins")]
     pub role: Role,
+    /// An `.html` file in the plugin's `admin/`, shown in a sandboxed frame with the plugin's own scripts instead of
+    /// components; needs the permission `admin:ui`...
+    #[serde(default)]
+    pub frame: Option<String>,
     /// What the page's forms and buttons do, carried out by the plugin's `admin_action`...
     #[serde(default, rename = "action")]
     pub actions: Vec<PageAction>,
@@ -119,6 +123,9 @@ pub enum MenuPlace {
 pub struct PageAction {
     /// Lowercase letters, digits and `_`...
     pub name: String,
+    /// It only looks something up, so the cached pages stay and the activity log says nothing...
+    #[serde(default)]
+    pub read_only: bool,
     #[serde(default, rename = "field")]
     pub fields: Vec<Field>,
 }
@@ -198,6 +205,15 @@ pub struct Permissions {
     /// Hosts it may send HTTP requests to: `api.example.com`, or `*.example.com` for its subdomains...
     #[serde(default)]
     pub http: Vec<String>,
+    /// `["ui"]` to show pages of its own HTML and scripts in the admin, in a sandboxed frame...
+    #[serde(default)]
+    pub admin: Vec<AdminAccess>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdminAccess {
+    Ui,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -211,7 +227,11 @@ impl Permissions {
         self.content.contains(&ContentAccess::Read)
     }
 
-    /// The permissions as an admin confirms them: `content:read`, `storage`, `http:api.example.com`...
+    pub fn has_admin_ui(&self) -> bool {
+        self.admin.contains(&AdminAccess::Ui)
+    }
+
+    /// The permissions as an admin confirms them: `content:read`, `storage`, `http:api.example.com`, `admin:ui`...
     pub fn list(&self) -> Vec<String> {
         let mut list = Vec::new();
         if self.reads_content() {
@@ -221,6 +241,9 @@ impl Permissions {
             list.push("storage".to_owned());
         }
         list.extend(self.http.iter().map(|host| format!("http:{host}")));
+        if self.has_admin_ui() {
+            list.push("admin:ui".to_owned());
+        }
         list
     }
 
@@ -326,7 +349,7 @@ impl Manifest {
         self.check_pages().map_err(ManifestError::InvalidPages)?;
 
         for asset in self.assets.styles.iter().chain(&self.assets.scripts) {
-            if !is_asset_path(asset) {
+            if !is_file_path(asset, &[".css", ".js"]) {
                 return Err(ManifestError::InvalidAsset(asset.clone()));
             }
         }
@@ -382,6 +405,20 @@ impl Manifest {
             }
             if page.title.trim().is_empty() {
                 return Err(format!("the page {} has no title", page.slug));
+            }
+            if let Some(frame) = &page.frame {
+                if !is_file_path(frame, &[".html"]) {
+                    return Err(format!(
+                        "the page {}: {frame:?} isn't an .html file in admin/ (use a path such as index.html)",
+                        page.slug
+                    ));
+                }
+                if !self.permissions.has_admin_ui() {
+                    return Err(format!(
+                        "the page {} has a frame, which needs admin = [\"ui\"] in [permissions]",
+                        page.slug
+                    ));
+                }
             }
             page.check_actions()
                 .map_err(|error| format!("the page {}: {error}", page.slug))?;
@@ -450,10 +487,10 @@ fn is_identifier(name: &str, separator: char) -> bool {
             .all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == separator)
 }
 
-/// A relative path inside `assets/` to a `.css` or `.js` file, with no way out of it...
-fn is_asset_path(path: &str) -> bool {
+/// A relative path to a file with one of these extensions, with no way out of its folder...
+fn is_file_path(path: &str, extensions: &[&str]) -> bool {
     path.len() <= 200
-        && (path.ends_with(".css") || path.ends_with(".js"))
+        && extensions.iter().any(|extension| path.ends_with(extension))
         && !path.starts_with('/')
         && path.split('/').all(|segment| {
             !segment.is_empty()
@@ -603,10 +640,26 @@ mod tests {
                 ),
                 "only settings may have",
             ),
+            (format!("{page}frame = \"index.html\"\n"), "needs admin = [\"ui\"]"),
+            (format!("{page}frame = \"../index.html\"\n"), "isn't an .html file"),
+            (format!("{page}frame = \"app.js\"\n"), "isn't an .html file"),
         ] {
             let error = Manifest::parse(&format!("{MINIMAL}{pages}")).unwrap_err().to_string();
             assert!(error.contains(expected), "{pages}: {error}");
         }
+    }
+
+    #[test]
+    fn a_page_in_a_frame_needs_its_permission() {
+        let manifest = Manifest::parse(&format!(
+            "{MINIMAL}[permissions]\nadmin = [\"ui\"]\n[[page]]\nslug = \"chart\"\ntitle = \"Chart\"\n\
+             frame = \"chart/index.html\"\n[[page.action]]\nname = \"months\"\nread_only = true\n"
+        ))
+        .unwrap();
+
+        assert_eq!(manifest.permissions.list(), ["admin:ui"]);
+        assert_eq!(manifest.pages[0].frame.as_deref(), Some("chart/index.html"));
+        assert!(manifest.pages[0].actions[0].read_only);
     }
 
     #[test]

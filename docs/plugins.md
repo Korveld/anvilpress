@@ -9,7 +9,9 @@ The manifest, the host functions, the hooks and the shape of their data are a pu
 ```
 plugins/reading-time/
 ├── plugin.toml    the manifest
-└── plugin.wasm    the module
+├── plugin.wasm    the module
+├── assets/        styles and scripts for the site, if any
+└── admin/         HTML and scripts for its own admin pages, if any
 ```
 
 The folder's name is the plugin's slug: lowercase letters, digits and hyphens. AnvilPress reads `plugins/` when it starts (`PLUGINS_PATHS` lists other folders, separated by commas; the first one wins when two hold the same slug), so a new or updated plugin shows up after a restart. A plugin that can't be loaded — a broken manifest, a module that isn't WebAssembly, a newer plugin API, a hook it lists but doesn't export — is left out, logged and listed on the plugins page, and the site works without it.
@@ -116,7 +118,7 @@ A shortcode alone in its paragraph replaces the paragraph; one inside text stays
 
 ## Admin pages
 
-A plugin may add pages to the admin. It describes them as components and AnvilPress draws them, with the same look, dark theme and accessibility as the rest of the admin: a page never holds HTML, styles or scripts of the plugin.
+A plugin may add pages to the admin. It describes them as components and AnvilPress draws them, with the same look, dark theme and accessibility as the rest of the admin: a page of components never holds HTML, styles or scripts of the plugin. A page that needs its own, such as a chart or a drag-and-drop board, is shown [in a frame](#pages-with-your-own-scripts).
 
 ```toml
 [[page]]
@@ -176,10 +178,10 @@ A plugin whose pages have actions exports `admin_action`. AnvilPress checks who 
 
 It answers one of:
 
-- `{"done": {"message": "Subscriber added.", "to": link}}`: carried out. The message is shown on the page `to` leads to, or back on the page the action came from; both are optional.
+- `{"done": {"message": "Subscriber added.", "to": link}}`: carried out. The message is shown on the page `to` leads to, or back on the page the action came from; both are optional. `data`, any JSON, is for [a frame's scripts](#pages-with-your-own-scripts).
 - `{"errors": {"email": "That address is subscribed already."}}`: refused, with messages by field.
 
-An action that was carried out clears the cached public pages and is written to the activity log: who, which page and which action, never the data.
+An action that was carried out clears the cached public pages and is written to the activity log: who, which page and which action, never the data. An action that only looks something up says `read_only = true` in the manifest, and does neither.
 
 In Rust, with the types of `anvilpress_plugin::admin`:
 
@@ -228,6 +230,81 @@ admin_action!(|request| {
 });
 ```
 
+### Pages with your own scripts
+
+When components aren't enough, a page may be an HTML document of the plugin's own. It needs the permission `admin:ui`:
+
+```toml
+[permissions]
+admin = ["ui"]
+
+[[page]]
+slug = "chart"
+title = "Posts by month"
+role = "editor"
+frame = "chart.html"                      # a file in the plugin's admin/
+
+[[page.action]]
+name = "months"
+read_only = true                          # changes nothing: not logged, and the cached pages stay
+
+[[page.action.field]]
+key = "year"
+label = "Year"
+type = "number"
+required = true
+```
+
+The admin draws its menu and header as always, and shows `admin/chart.html` below them in a sandboxed frame. The document and the files next to it (scripts, styles, images, fonts) are served from `/plugin-ui/{plugin}/…` while the plugin is on. Anyone may read them, so keep no secrets there. Such a page exports no `admin_page`; its actions are carried out by `admin_action` like any other's.
+
+The frame has an origin of its own, so its scripts reach nothing of the admin: not its page, cookies, storage or tokens. They run under this policy:
+
+- Scripts, images and fonts come only from the site's own files (images and fonts also as `data:`). No inline `<script>` or `onclick="…"`; inline styles are fine.
+- No network: `fetch`, `XMLHttpRequest`, WebSockets and submitting a form to an address are blocked. A form's `submit` event works.
+- No `localStorage`, cookies, pop-ups or `alert`. Keep things in the plugin's storage, through an action.
+
+What a page can do goes over a bridge. Copy `packages/plugin-ui/anvilpress-ui.js` from AnvilPress into `admin/` (it has no dependencies, comes with types for TypeScript, and is under MIT OR Apache-2.0):
+
+```html
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8">
+        <title>Posts by month</title>
+        <link rel="stylesheet" href="chart.css">
+        <script type="module" src="chart.js"></script>
+    </head>
+    <body><canvas id="chart"></canvas></body>
+</html>
+```
+
+```js
+// chart.js
+import { connect } from './anvilpress-ui.js';
+
+const admin = await connect();
+const months = await admin.call('months', { year: 2026 });
+draw(months, admin.theme.tokens['--ap-accent-primary']);
+admin.onTheme((theme) => draw(months, theme.tokens['--ap-accent-primary']));
+```
+
+| | |
+| --- | --- |
+| `admin.call(action, data)` | Has the plugin carry out one of this page's actions, as the person who's signed in. AnvilPress checks their role and the data first. Resolves with the answer's `data`; its `message` is shown as a note, and `to` opens that page. Rejects with a `CallError`: `message`, and `errors` by field. At most 10 at once |
+| `admin.navigate(link)` | Opens `{ page, query }`, one of the plugin's pages, or `{ admin: '/admin/posts' }`; anything outside the admin is ignored |
+| `admin.notify(message, tone)` | Shows a note over the admin under the plugin's name, up to 300 characters; `tone` is `info`, `success`, `warning` or `danger` |
+| `admin.resize(height)` | Sets the frame's height. The frame follows the page's height by itself unless you `connect({ autoResize: false })` |
+| `admin.theme`, `admin.onTheme(listener)` | `{ scheme, tokens }`: `light` or `dark`, and the palette below as colours |
+| `admin.page`, `admin.query` | The page's slug and its address's query |
+
+There is nothing else: a page gets content only through its plugin's actions, with the plugin's permissions. In Rust, an action answers with data like this:
+
+```rust
+Ok(ActionReply::data(serde_json::json!([3, 5, 8])))
+```
+
+`connect` also puts the palette on the page's root element and sets its `color-scheme`, so its styles can use `var(--ap-bg-surface)` and look like the admin in both themes (`connect({ applyTheme: false })` leaves that to you): `--ap-bg-canvas`, `--ap-bg-surface`, `--ap-bg-elevated`, `--ap-border-subtle`, `--ap-border-strong`, `--ap-text-primary`, `--ap-text-secondary`, `--ap-text-muted`, `--ap-accent-brand`, `--ap-accent-primary`, `--ap-accent-hover`, `--ap-accent-subtle`, `--ap-accent-text`, `--ap-status-success`, `--ap-status-warning`, `--ap-status-danger`.
+
 ## Styles and scripts
 
 A plugin's files for the public site live in its `assets/` folder, served at `/plugins/{slug}/…` while the plugin is on. Name the ones pages need in the manifest:
@@ -249,12 +326,13 @@ A plugin may always read its own settings and write to the log. Everything else 
 | `content = ["read"]` | `content_get`: published posts and pages, as the site shows them |
 | `storage = true` | `storage_get`, `storage_set`, `storage_delete`: values of its own, up to 1,000 keys of up to 64 KB of JSON each |
 | `http = ["api.example.com", "*.example.org"]` | `http_fetch` to these host names; `*.` stands for any subdomain, not the domain itself |
+| `admin = ["ui"]` | Admin pages with its own HTML and scripts, [in a sandboxed frame](#pages-with-your-own-scripts) |
 
 A plugin has no file system, no environment, no clock beyond what the host functions give, and no way to write posts or pages: it changes content only through filters.
 
 ## Functions a plugin exports
 
-For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)). A plugin with blocks also exports `render_block`, and one with shortcodes `render_shortcode` (see [Blocks](#blocks) and [Shortcodes](#shortcodes)). One with admin pages exports `admin_page`, and `admin_action` when they have actions (see [Admin pages](#admin-pages)).
+For each hook in its manifest, a plugin exports a function named after it, with `_` for `.`: `content.render` → `content_render`, `post.after_content` → `post_after_content`. The function takes the hook's JSON as its input and returns JSON as its output (see [The data](#the-data)). A plugin with blocks also exports `render_block`, and one with shortcodes `render_shortcode` (see [Blocks](#blocks) and [Shortcodes](#shortcodes)). One with admin pages made of components exports `admin_page`, and one whose pages have actions `admin_action` (see [Admin pages](#admin-pages)).
 
 ## Host functions
 
