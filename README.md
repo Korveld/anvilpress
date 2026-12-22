@@ -67,6 +67,8 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 - **API**: personal tokens stored as hashes, the same role checks as in the admin, and no use of the admin's session.
 - **Dependencies**: `cargo audit`, `npm audit` and `cargo deny` in CI, and Dependabot.
 
+[docs/docker.md](docs/docker.md) is about running AnvilPress in Docker and Coolify. The image comes to Docker Hub with the 0.1.0 release; until then, build it with `docker build -t anvilpress .`.
+
 [docs/security.md](docs/security.md) describes what AnvilPress does and what to set up on a production server: HTTPS, `APP_KEY`, HSTS, proxies and two-factor sign-in for admins. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Stack
