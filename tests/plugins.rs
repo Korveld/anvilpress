@@ -634,6 +634,11 @@ async fn pages_link_the_assets_of_the_plugins_they_show(app: Application) -> lar
         .await
         .assert_ok()
         .assert_see(".greeting { font-weight: bold; }");
+    // Opened by itself, a page among them runs nothing as the site...
+    app.get("/plugins/hello/hello.js").await.assert_ok().assert_header(
+        "content-security-policy",
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+    );
     for missing in [
         "/plugins/hello/plugin.toml",
         "/plugins/hello/../plugin.toml",
@@ -644,6 +649,14 @@ async fn pages_link_the_assets_of_the_plugins_they_show(app: Application) -> lar
     }
     hello.disable().await?;
     app.get("/plugins/hello/hello.css").await.assert_status(404);
+
+    // Its scripts run as the site's own, and an admin is told so before turning it on...
+    app.get("/admin/plugins")
+        .acting_as(&User::factory().admin().create().await?)
+        .await
+        .assert_ok()
+        .assert_see_text("Run its scripts on the site's pages")
+        .assert_see_text("It runs its own scripts on the site's pages.");
 
     Ok(())
 }
@@ -1711,4 +1724,35 @@ async fn the_api_shows_and_saves_panels_for_editors_of_the_post(app: Application
         .assert_json_path("meta.hello.mood", json!("calm"));
 
     Ok(())
+}
+
+/// The guide is the plugin API's only description, so a hook, a host function, an icon or a limit missing from it
+/// doesn't exist for whoever writes a plugin...
+#[test]
+fn the_guide_names_the_whole_plugin_api() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+    let guide = read("docs/plugins.md");
+    let quoted_after = |source: &str, before: &str| -> Vec<String> {
+        source
+            .split(before)
+            .skip(1)
+            .filter_map(|rest| Some(rest.split_once('"')?.0.to_owned()))
+            .collect()
+    };
+
+    let functions = quoted_after(&read("src/support/plugins/host.rs"), "host_function(\"");
+    let settings = quoted_after(&read("src/config/plugins.rs"), "#[env(\"");
+    assert!(functions.len() >= 9 && settings.len() >= 4);
+
+    let missing: Vec<String> = anvilpress_plugin_api::hooks::ACTIONS
+        .iter()
+        .chain(anvilpress_plugin_api::hooks::FILTERS)
+        .chain(app::support::plugins::manifest::ICONS)
+        .map(|name| (*name).to_owned())
+        .chain(functions)
+        .chain(settings)
+        .filter(|name| !guide.contains(&format!("`{name}`")))
+        .collect();
+    assert!(missing.is_empty(), "docs/plugins.md doesn't name {missing:?}");
 }

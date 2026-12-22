@@ -93,15 +93,50 @@ there is nothing to steal or forge. Their pages come from the page cache.
 
 ### Plugins
 
-A plugin runs in a sandbox: no files, no environment, no network beyond the hosts its manifest names, and limits on
-time and memory. What else it reaches is a list an admin confirms before turning it on, and again when an update asks
-for more ([the plugins guide](plugins.md#permissions) describes each permission).
+A plugin's code comes from someone else, so AnvilPress treats it as hostile: whatever it does, it reaches only what an
+admin agreed to, and it can't take the site down. Two exceptions, its scripts on the site and drafts, are below.
 
-One thing isn't a permission: **a plugin that works on posts as they're written sees drafts.** Hooks such as
-`post.saved` hand it every post that's saved, published or not, and its blocks and shortcodes get the text for the
-editor's preview. The dialog that turns such a plugin on says so. A plugin that also has a permission such as
-`http:api.example.com` could send that text there, so turn on only plugins you trust with what you haven't published
-yet.
+**What a plugin can't do:**
+
+- **Touch the server.** Its module runs as WebAssembly in a sandbox: no files, no environment, no processes, no
+  database. It sees what AnvilPress hands it and calls the few functions AnvilPress offers.
+- **Reach more than it asked for.** Its permissions are in its manifest; an admin confirms the list before turning it
+  on, and again when an update asks for more ([each is described here](plugins.md#permissions)). It never gets
+  passwords, sessions, API tokens, users' emails, or another plugin's settings, storage or metadata.
+- **Send requests anywhere else.** They go only to the host names in its manifest, never to an IP address, and
+  redirects aren't followed. AnvilPress doesn't check which address a name leads to, so think twice about a name on
+  your own network.
+- **Put scripts into content.** The HTML it returns is cleaned like everything else: no scripts, frames, styles or
+  event handlers. It still decides what readers see there, links and images included. An image may come from any
+  address, and the browser that loads it tells that address whatever the plugin wrote into it, so a plugin that
+  changes content can pass something on even without the `http` permission.
+- **Write posts.** It can change or refuse one while a person saves it, and the text on its way to the page. The
+  checks after it are the same as for people.
+- **Stop the site.** Each call has limits on time and memory. A failed one is skipped, and a plugin that keeps failing
+  is turned off, with an entry in the activity log.
+
+**Its pages in the admin** are drawn by AnvilPress from a description, as text. A page with the plugin's own scripts
+(the permission `admin:ui`) runs in `<iframe sandbox="allow-scripts allow-forms">` without `allow-same-origin`. That
+gives the frame an origin of its own: as far as the browser is concerned it's another site, so its scripts can't read
+the admin's page, cookies, storage or CSRF token, and its policy leaves it no network. It can only ask over a small
+bridge: carry out one of the plugin's actions, with the role of whoever is signed in checked by the server, open a page
+of the admin, show a note under the plugin's name, or change the frame's height. It can still draw anything inside its
+frame, a false sign-in form too: AnvilPress never asks for your password on a plugin's page.
+
+**What you trust a plugin with:**
+
+- **Its scripts on the site, if it has any.** Unlike everything above, scripts a plugin adds to the site's pages
+  (`scripts` under `[assets]`) aren't in a sandbox. The site and the admin share an address, so when someone signed in
+  opens a page with such a script, it can do in the admin whatever they can. The dialog that turns the plugin on warns
+  of it. Turn such a plugin on only if you'd trust its author with an admin account. An update that adds scripts
+  doesn't ask again, so look at **Plugins** after updating one.
+- **Drafts.** A plugin that works on posts as they're written sees them before they're published: hooks such as
+  `post.saved` hand it every post that's saved, and its blocks and shortcodes get the text for the preview. The dialog
+  says so. With a permission such as `http:api.example.com`, it could send that text there.
+- **What it's told.** Settings you type in, an API key too, are the plugin's to use, at the hosts it may reach. Secret
+  ones are encrypted in the database and never shown again.
+
+Themes have no sandbox: a theme's templates and scripts are part of the site. Install only ones you trust.
 
 ### Dependencies
 

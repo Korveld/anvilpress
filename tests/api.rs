@@ -6,7 +6,7 @@ use app::actions;
 use app::models::{Activity, ApiToken, Category, Media, Menu, Page, Post, Status, Tag, TokenAccess, User};
 use app::support::blocks;
 use app::support::hooks::Hooks;
-use app::support::hooks::catalog::PostPublished;
+use app::support::hooks::catalog::{PostExcerpt, PostPublished};
 use laravel::hash;
 use laravel::http::client::Attachment;
 use laravel::storage;
@@ -707,4 +707,30 @@ async fn without_configuration_no_other_site_may(app: Application) {
         .header("origin", "https://app.example.com")
         .await
         .assert_header_missing("access-control-allow-origin");
+}
+
+/// An admin is told which plugins see drafts, and one that only changes summaries isn't among them...
+#[laravel::test]
+async fn plugins_that_change_summaries_dont_hear_of_drafts(app: Application) -> laravel::Result<()> {
+    laravel::resolve::<Hooks>()
+        .await?
+        .filter::<PostExcerpt, _, _>("test", 10, |_, _| async { Ok("Changed".to_owned()) });
+    let author = User::factory().create().await?;
+    let draft = Post::factory()
+        .for_(Post::author, &author)
+        .state(|post, _| post.excerpt("Not yet"))
+        .create()
+        .await?;
+    let published = Post::factory().published().create().await?;
+    let token = token(&author, TokenAccess::Read).await?;
+
+    for (post, summary) in [(draft, "Not yet"), (published, "Changed")] {
+        app.get(format!("/api/v1/posts/{}", post.id))
+            .token(&token)
+            .await
+            .assert_ok()
+            .assert_json_path("summary", json!(summary));
+    }
+
+    Ok(())
 }

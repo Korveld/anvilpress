@@ -2,7 +2,7 @@
 
 AnvilPress plugins change what the CMS does without changing its code, as WordPress plugins do. A plugin is a WebAssembly module, run by [Extism](https://extism.org) in a sandbox: it sees only what AnvilPress hands it and reaches only what its manifest asks for. Three [example plugins](../examples/plugins/README.md) show the parts together: `reading-time`, the smallest, `table-of-contents` and `content-stats`.
 
-The manifest, the host functions, the hooks and the shape of their data are a public interface covered by the plugin exception (`LICENSE-EXCEPTION.md`). They change only with a new version of the plugin API, which is now **1**.
+Everything this guide describes — the manifest, the functions a plugin exports, the host functions, the hooks, the components of admin pages, the bridge to a page in a frame, and the shape of their data — is a public interface covered by the [plugin exception](../LICENSE-EXCEPTION.md), so a plugin may be under any license, a proprietary one included. They change only with a new version of the plugin API, which is now **1**.
 
 ## A plugin's folder
 
@@ -18,7 +18,7 @@ The folder's name is the plugin's slug: lowercase letters, digits and hyphens. A
 
 ## Turning plugins on
 
-Admins manage plugins in **Plugins** (`/admin/plugins`); other roles don't see it. A new plugin is off. **Turn on** shows what the plugin may reach beyond its settings and the log, and turns it on once the admin confirms that list. A plugin that works on posts and pages as they're written — with blocks, shortcodes or hooks such as `post.saved` — sees drafts too; no permission stands for that, so the dialog says it in words. A plugin that's on takes part from the next request, and the cached pages are cleared; **Turn off** stops it at once and keeps its settings and storage.
+Admins manage plugins in **Plugins** (`/admin/plugins`); other roles don't see it. A new plugin is off. **Turn on** shows what the plugin may reach beyond its settings and the log, and turns it on once the admin confirms that list. Two things have no permission, so the dialog says them in words: a plugin that works on posts and pages as they're written — with blocks, shortcodes or hooks such as `post.saved` — sees drafts too, and a plugin's [scripts on the site](#styles-and-scripts) run as the site's own. What that means for a site is in [the security guide](security.md#plugins). A plugin that's on takes part from the next request, and the cached pages are cleared; **Turn off** stops it at once and keeps its settings and storage.
 
 When a plugin is updated and its manifest asks for a permission the admin didn't confirm, it stays off after the restart and the page marks it **Needs your approval**, with the new permission flagged, until an admin turns it on again. A plugin turned off for failing too often is marked **Turned off after failing**, with its last error, and stays off after a restart until an admin turns it on.
 
@@ -417,6 +417,8 @@ scripts = ["contents.js"]
 
 A page links them only when the plugin showed something on it: one of its blocks or shortcodes, or a handler of `content.render` or of a place around the content. Stylesheets go in the `<head>`, scripts (with `defer`) where the theme puts `{{ hook("scripts") }}`, before `</body>`. The site's Content Security Policy allows scripts and styles from the site itself, so these work, and inline scripts and styles don't.
 
+Scripts here aren't in a sandbox. They run as the site's own, with whatever the person looking at the page may do, so an admin is warned before turning on a plugin that has them. Do without if you can: a block's HTML and a stylesheet are often enough. HTML files in `assets/` can't run scripts; pages with scripts of their own belong [in the admin](#pages-with-your-own-scripts).
+
 ## Permissions
 
 A plugin may always read its own settings and write to the log. Everything else is off unless the manifest asks for it, and an admin confirms the list before turning the plugin on:
@@ -425,11 +427,11 @@ A plugin may always read its own settings and write to the log. Everything else 
 | --- | --- |
 | `content = ["read"]` | `content_get`, `content_list`: published posts and pages, as the site shows them |
 | `content = ["drafts"]` | [List columns](#list-columns) with `entries = true`: the posts and pages in the list, drafts and the trash included. It doesn't open drafts to `content_get` or `content_list`; ask for `["read", "drafts"]` to use both |
-| `storage = true` | `storage_get`, `storage_set`, `storage_delete`: values of its own, up to 1,000 keys of up to 64 KB of JSON each |
+| `storage = true` | `storage_get`, `storage_set`, `storage_delete`: values of its own, up to 1,000 keys of 1 to 191 characters, each with up to 64 KB of JSON |
 | `http = ["api.example.com", "*.example.org"]` | `http_fetch` to these host names; `*.` stands for any subdomain, not the domain itself |
 | `admin = ["ui"]` | Admin pages with its own HTML and scripts, [in a sandboxed frame](#pages-with-your-own-scripts) |
 
-Hooks, blocks and shortcodes need no permission, and some of them hand a plugin drafts: `post.saving` and `post.saved` (and the same for pages) with every save, `content.render`, blocks and shortcodes in the editor's preview.
+Hooks, blocks and shortcodes need no permission, and some of them hand a plugin drafts: `post.saving` and `post.saved` (and the same for pages) with every save, `content.render`, blocks and shortcodes in the editor's preview and when an author reads a draft through the API. `post.excerpt` and the places around the content get only what the site shows.
 
 A plugin has no file system, no environment, no clock but `now`, and no way to write posts or pages: it changes content only through filters.
 
@@ -453,7 +455,7 @@ AnvilPress offers these functions in the `extism:host/user` module. Each takes o
 | `storage_delete` | `{"key": "…"}` | `null` |
 | `http_fetch` | `{"method": "GET", "url": "https://…", "headers": {…}, "body": "…"}`; only `url` is required | `{"status": 200, "headers": {…}, "body": "…"}` |
 
-`http_fetch` sends `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE` over `http` or `https` to the allowed hosts only — never to an IP address or an address with credentials — and doesn't follow redirects: the plugin gets the `3xx` and its `Location`, and a request there is checked like any other. Request and response bodies are text of up to 1 MB.
+`http_fetch` sends `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE` over `http` or `https` to the allowed hosts only — never to an IP address or an address with credentials — and doesn't follow redirects: the plugin gets the `3xx` and its `Location`, and a request there is checked like any other. Request and response bodies are text of up to 1 MB, and an answer is waited for as long as the call has left, 10 seconds at most.
 
 What `now` says goes stale on the public site: guests' pages come from the page cache, so "3 days ago" stays as it was when the page was rendered. Show a date there, and leave the counting to a script of the plugin's.
 
@@ -479,6 +481,8 @@ Each call into a plugin runs under limits an admin sets for the whole site:
 | Time for one call, host functions included | 1 second | `PLUGIN_TIMEOUT_MS` |
 | Memory of one instance | 32 MB | `PLUGIN_MEMORY_MB` |
 | Calls in a row that may fail before the plugin is turned off | 5 | `PLUGIN_MAX_FAILURES` |
+
+A module is at most 32 MB and a manifest 64 KB. A manifest declares at most 50 blocks, 50 shortcodes, 20 pages, 10 panels, 10 cards and 5 columns. What a plugin hands a host function is at most 1 MB, and a log message is cut to 1,000 characters.
 
 An answer is read up to 4 MB. A call that runs out of time or memory, traps (a panic in Rust), asks for what it may not, or answers what its hook doesn't accept, fails: the hook goes on without it, and the instance it ran on is thrown away. When a plugin's calls fail as many times in a row as the limit allows, it is turned off and the activity log says so (`plugin.failed`). Up to four calls into the same plugin run at once.
 
@@ -604,7 +608,7 @@ Plugins exchange JSON with the core. A filter's handler receives `{"value": …,
 
 ## Actions
 
-Actions are told once the change is committed, never for a change that was rolled back. Each comes from every place that makes the change: the editor, publishing, the scheduler, the trash.
+Actions are told once the change is committed, never for a change that was rolled back. Each comes from every place that makes the change: the editor, publishing, the scheduler, the trash, the [API](api.md).
 
 | Action | Payload | When |
 | --- | --- | --- |
@@ -620,9 +624,9 @@ Actions are told once the change is committed, never for a change that was rolle
 
 | Filter | Value | Context | What it changes |
 | --- | --- | --- | --- |
-| `post.saving` | `{title, slug, excerpt, content}` | `{id, author_id, parent_id, meta}`; `id` is `null` for a new post, `meta` is what the plugin's panels are about to hold | A post about to be saved from the editor; may refuse the save on `title`, `slug`, `excerpt` or `content`. `slug` is `null` when the author left it empty |
+| `post.saving` | `{title, slug, excerpt, content}` | `{id, author_id, parent_id, meta}`; `id` is `null` for a new post, `meta` is what the plugin's panels are about to hold | A post about to be saved, from the editor or the API; may refuse the save on `title`, `slug`, `excerpt` or `content`. `slug` is `null` when the author left it empty |
 | `page.saving` | `{title, slug, content}` | `{id, author_id, parent_id, meta}` | The same for pages; may refuse on `title`, `slug` or `content` |
-| `content.render` | HTML | `{destination, kind, id, meta}`; `destination` is `"site"`, `"feed"` or `"preview"`; `kind` and `id` are `null` in the editor's preview | A post's or page's content as HTML, wherever it's shown |
+| `content.render` | HTML | `{destination, kind, id, meta}`; `destination` is `"site"` (also for the API's `content.rendered`), `"feed"` or `"preview"`; `kind` and `id` are `null` in the editor's preview | A post's or page's content as HTML, wherever it's shown |
 | `post.excerpt` | Plain text | `{id, meta}` | A post's summary in lists, the feed and its meta description; shortened again to 160 characters |
 | `head` | A list of `{name, content}` | `{template, id, meta}`; `template` is the kind of page (`front-page`, `home`, `single`, `page`, `category`, `tag`, `search`), `id` the post, page, category or tag shown | Extra `<meta>` tags on a public page. Names are letters, digits and `:._-`, up to 64; at most 50 tags. Tags the core writes from the page (the description, `robots`, Open Graph and Twitter tags) aren't replaced |
 | `post.before_content`, `post.after_content` | HTML, empty at first | Entry | What the theme shows before or after a post's content (see "Places for plugins" in `docs/themes.md`) |

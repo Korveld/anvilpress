@@ -416,6 +416,12 @@ impl Manifest {
             })
     }
 
+    /// Whether pages of the site run its scripts. They run as the site's own, so with what whoever is looking may do,
+    /// the admin included; the admin is told of it before turning the plugin on...
+    pub fn runs_scripts(&self) -> bool {
+        !self.assets.scripts.is_empty()
+    }
+
     fn check(&self) -> Result<(), ManifestError> {
         if self.name.trim().is_empty() {
             return Err(ManifestError::NoName);

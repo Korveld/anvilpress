@@ -55,6 +55,9 @@
                                 {%- if plugin.hears_of_drafts %}
                                     <li>Work on the text of posts and pages as they're written, drafts included</li>
                                 {%- endif %}
+                                {%- if plugin.runs_scripts %}
+                                    <li>Run its scripts on the site's pages, with what whoever is looking may do there and in the admin</li>
+                                {%- endif %}
                             </ul>
                         </div>
                     </div>
@@ -92,6 +95,9 @@
                                         {%- endif %}
                                         {%- if plugin.hears_of_drafts %}
                                             <p class="text-sm text-fg-secondary">It also works on the text of posts and pages as they're written, so it sees drafts.</p>
+                                        {%- endif %}
+                                        {%- if plugin.runs_scripts %}
+                                            {{ ui.alert("It runs its own scripts on the site's pages. When someone signed in opens one, those scripts can do in the admin whatever that person can. Turn it on only if you trust its author.", "warning") }}
                                         {%- endif %}
                                         <div class="flex justify-end gap-2">
                                             {{ ui.button("Cancel", "secondary", attrs={"x-on:click": "close()"}) }}

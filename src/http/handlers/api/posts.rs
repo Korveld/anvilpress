@@ -335,7 +335,12 @@ async fn entries(posts: &[Post], user: Option<&User>, content: bool) -> laravel:
                 None
             },
             excerpt: post.excerpt.clone(),
-            summary: hooks::excerpt(post).await?,
+            // Plugins that change summaries aren't told of drafts, and turning one on promises so...
+            summary: if shown {
+                hooks::excerpt(post).await?
+            } else {
+                post.summary()
+            },
             author: authors.get(&post.author_id).cloned(),
             categories: post
                 .categories

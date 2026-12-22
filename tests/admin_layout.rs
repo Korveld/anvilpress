@@ -33,6 +33,10 @@ async fn the_styleguide_shows_every_component(app: Application) -> laravel::Resu
         .assert_see_text("The slug may only contain letters, numbers and dashes.")
         .assert_see_text("Table and pagination")
         .assert_see_text("Delete this post?")
+        .assert_see_text("What plugins describe")
+        .assert_see_text("No subscribers yet.")
+        .assert_see_text("Weather couldn't fill this card.")
+        .assert_see_text("Saved. Leave it empty to keep it.")
         .assert_see_html(r#"aria-current="page""#);
 
     Ok(())
