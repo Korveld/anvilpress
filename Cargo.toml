@@ -40,6 +40,13 @@ toml = "1.2.3"
 totp-rs = { version = "6", features = ["otpauth", "gen_secret"] }
 tracing = "0.1"
 
+# What the Docker image ships: smaller and a little faster, for a longer build. Panics still unwind, since a failed
+# request or plugin call mustn't take the others with it...
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
 debug = "line-tables-only"
