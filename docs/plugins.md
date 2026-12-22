@@ -269,7 +269,7 @@ The frame has an origin of its own, so its scripts reach nothing of the admin: n
 - No network: `fetch`, `XMLHttpRequest`, WebSockets and submitting a form to an address are blocked. A form's `submit` event works.
 - No `localStorage`, cookies, pop-ups or `alert`. Keep things in the plugin's storage, through an action.
 
-What a page can do goes over a bridge. Copy `packages/plugin-ui/anvilpress-ui.js` from AnvilPress into `admin/` (it has no dependencies, comes with types for TypeScript, and is under MIT OR Apache-2.0):
+What a page can do goes over a bridge. Copy `anvilpress-ui.js` into `admin/` from the npm package `@anvilpress/plugin-ui` or from `packages/plugin-ui/` in AnvilPress (it has no dependencies, comes with types for TypeScript, and is under MIT OR Apache-2.0):
 
 ```html
 <!doctype html>
@@ -492,7 +492,7 @@ An answer is read up to 4 MB. A call that runs out of time or memory, traps (a p
 
 ## Writing a plugin in Rust
 
-The SDK, `anvilpress-plugin`, writes the exports for you and wraps the host functions. It and `anvilpress-plugin-api`, the crate with the hooks' data it shares with AnvilPress, are under MIT OR Apache-2.0, so your plugin may be under any license (`LICENSE-EXCEPTION.md`). Until they are on crates.io, depend on them from a checkout of AnvilPress by path. The [example plugins](../examples/plugins/README.md) are a place to start from, under the same licenses.
+The SDK, `anvilpress-plugin`, writes the exports for you and wraps the host functions. It and `anvilpress-plugin-api`, the crate with the hooks' data it shares with AnvilPress, are under MIT OR Apache-2.0, so your plugin may be under any license (`LICENSE-EXCEPTION.md`). Both are on crates.io ([`anvilpress-plugin`](https://crates.io/crates/anvilpress-plugin), [`anvilpress-plugin-api`](https://crates.io/crates/anvilpress-plugin-api)); a plugin depends on the first alone. SDK 0.1 is for version 1 of the plugin API. The [example plugins](../examples/plugins/README.md) are a place to start from, under the same licenses.
 
 ```toml
 # Cargo.toml
@@ -505,7 +505,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-anvilpress-plugin = { path = "../anvilpress/crates/anvilpress-plugin" }
+anvilpress-plugin = "0.1"
 
 # A smaller module loads and compiles faster...
 [profile.release]

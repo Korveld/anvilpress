@@ -4,6 +4,12 @@
 members = ["content-stats", "reading-time", "table-of-contents"]
 resolver = "3"
 
+# Here the examples are built with the SDK of this checkout, so they're checked against it as it changes; a folder copied
+# out of the repository gets the published one...
+[patch.crates-io]
+anvilpress-plugin = { path = "../../crates/anvilpress-plugin" }
+anvilpress-plugin-api = { path = "../../crates/anvilpress-plugin-api" }
+
 # A smaller module loads and compiles faster...
 [profile.release]
 opt-level = "s"

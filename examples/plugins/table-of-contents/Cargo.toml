@@ -9,4 +9,4 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-anvilpress-plugin = { path = "../../../crates/anvilpress-plugin" }
+anvilpress-plugin = "0.1"

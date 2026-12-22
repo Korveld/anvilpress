@@ -63,6 +63,10 @@ jobs:
             - name: Lint the plugin SDK
               run: cargo clippy -p anvilpress-plugin-api -p anvilpress-plugin --target wasm32-unknown-unknown -- -D warnings
 
+            # Builds both crates as crates.io would get them, from their packages alone...
+            - name: Package the plugin SDK
+              run: cargo package --locked -p anvilpress-plugin-api -p anvilpress-plugin --target wasm32-unknown-unknown
+
             - name: Lint the example plugins
               run: cargo clippy --locked --manifest-path examples/plugins/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
 

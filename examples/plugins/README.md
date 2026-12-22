@@ -36,6 +36,6 @@ Restart AnvilPress and turn the plugin on in **Plugins**.
 
 ## Start your own
 
-Copy a folder out of the repository, point `anvilpress-plugin` in its `Cargo.toml` at your checkout of AnvilPress, and
-move the `[profile.release]` section of this folder's `Cargo.toml` there. The examples are under MIT OR Apache-2.0, so
+Copy a folder out of the repository and add the `[profile.release]` section of this folder's `Cargo.toml` to its own. It
+builds with [`anvilpress-plugin`](https://crates.io/crates/anvilpress-plugin) from crates.io. The examples are under MIT OR Apache-2.0, so
 what you make of them may be under any license.

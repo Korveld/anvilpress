@@ -6,10 +6,10 @@ rust-version = "1.85"
 description = "Write AnvilPress plugins in Rust: hook handlers, settings, content, storage and HTTP"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Korveld/anvilpress"
+documentation = "https://docs.rs/anvilpress-plugin"
+readme = "README.md"
 keywords = ["anvilpress", "cms", "plugin", "wasm", "extism"]
 categories = ["wasm", "web-programming"]
-# Published with the name `anvilpress` on crates.io (see the plan's open questions)...
-publish = false
 
 [dependencies]
 anvilpress-plugin-api = { version = "0.1.0", path = "../anvilpress-plugin-api" }

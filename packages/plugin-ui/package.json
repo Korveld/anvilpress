@@ -1,12 +1,17 @@
 {
     "name": "@anvilpress/plugin-ui",
     "version": "0.1.0",
-    "private": true,
     "description": "The bridge between a plugin's own page in the AnvilPress admin and the admin around it",
+    "keywords": [
+        "anvilpress",
+        "cms",
+        "plugin"
+    ],
+    "homepage": "https://github.com/Korveld/anvilpress/blob/main/docs/plugins.md#pages-with-your-own-scripts",
     "license": "MIT OR Apache-2.0",
     "repository": {
         "type": "git",
-        "url": "https://github.com/Korveld/anvilpress",
+        "url": "git+https://github.com/Korveld/anvilpress.git",
         "directory": "packages/plugin-ui"
     },
     "files": [
@@ -22,5 +27,8 @@
             "types": "./anvilpress-ui.d.ts",
             "default": "./anvilpress-ui.js"
         }
+    },
+    "publishConfig": {
+        "access": "public"
     }
 }
