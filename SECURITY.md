@@ -2,16 +2,14 @@
 
 ## Supported versions
 
-AnvilPress is in early development (0.0.x) and isn't ready for production use yet. Security fixes go into the
-version under development and ship with its next release; older 0.0.x releases don't get backports.
+AnvilPress is in early development (0.x) and isn't ready for production use yet. Security fixes ship in a patch
+release of the latest minor version, such as 0.1.1; once the next minor version is out, the one before gets no more.
 
 | Version | Supported |
 | --- | --- |
-| The development branch (`0.0.x`, newest) | ✅ |
-| The latest release on `main` | ✅ until the next release |
-| Older releases | ❌ |
-
-Once AnvilPress reaches 0.1.0, this table will say how long each minor version gets fixes.
+| The development branch | ✅ |
+| The latest minor version (`0.1.x`) | ✅ until the next one |
+| Older versions, `0.0.x` included | ❌ |
 
 ## Reporting a vulnerability
 
