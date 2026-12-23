@@ -21,11 +21,11 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - `packages/plugin-ui/` — The browser side of the bridge for plugins' own admin pages, under MIT OR Apache-2.0 like the plugin crates.
 - `resources/js/pages/` — Inertia React page components (the content editor only).
 - `Dockerfile`, `docker/` — The image published on Docker Hub (`.github/workflows/image.yml`), its entrypoint and Coolify's compose file; `docs/docker.md` is the guide. `.dockerignore` names what the build may see: add a folder the application needs there and to the `Dockerfile`.
-- `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `tests/` — Feature and direct component tests (`#[laravel::test]`). They build into one program, `tests/main.rs`: a new file needs its `mod` line there (a test fails without it). Tests share a process, so give temporary files names of their own and never change environment variables or the current directory.
 
 ## Commands
 
-- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
+- Run tests: `cargo test` (filter by name, e.g. `cargo test posts`; one file: `cargo test --test feature posts::`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --all-targets`
 - Format Rust: `cargo fmt --all` (the fixture and example plugins: `cargo fmt --all --manifest-path tests/fixtures/plugins/Cargo.toml`, and `examples/plugins/Cargo.toml`)

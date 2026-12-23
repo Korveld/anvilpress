@@ -5,6 +5,8 @@ edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
 publish = false
+# The tests are one program, `tests/main.rs`, rather than one for each file...
+autotests = false
 
 # The plugin API's types and the plugin SDK are crates of their own, under MIT OR Apache-2.0, so plugins can use them
 # whatever their license (`LICENSE-EXCEPTION.md`). The example plugins and the tests' fixture plugins, which are built for
@@ -17,6 +19,10 @@ default-members = ["."]
 # Keep `app` as the library name when renaming the package.
 [lib]
 name = "app"
+
+[[test]]
+name = "feature"
+path = "tests/main.rs"
 
 [dependencies]
 ammonia = "4.2.6"
