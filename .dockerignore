@@ -1,0 +1,25 @@
+# Only what the image is built from; everything else, secrets included, stays out of the build...
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!crates
+!src
+!database
+!resources
+!themes
+!public
+!docker
+!package.json
+!package-lock.json
+!.npmrc
+!vite.config.ts
+!tsconfig.json
+!LICENSE
+!LICENSE-EXCEPTION.md
+!NOTICE
+public/build
+public/hot
+**/.DS_Store
+**/node_modules
+**/target

@@ -155,6 +155,29 @@ fn app_on_https() -> Application {
         .create()
 }
 
+fn app_behind_a_proxy() -> Application {
+    app::testing::configure()
+        .with_env("TRUSTED_PROXIES", "10.0.0.0/8, 192.168.1.5")
+        .create()
+}
+
+#[laravel::test(app = app_behind_a_proxy)]
+async fn only_the_named_proxies_say_a_visit_is_over_https(app: Application) {
+    for (address, believed) in [
+        ([10, 1, 2, 3], true),
+        ([192, 168, 1, 5], true),
+        ([192, 168, 1, 6], false),
+    ] {
+        let response = app.get("/").with_ip(address).header("x-forwarded-proto", "https").await;
+
+        assert_eq!(
+            response.header("strict-transport-security").is_some(),
+            believed,
+            "{address:?}"
+        );
+    }
+}
+
 #[laravel::test(app = app_on_https)]
 async fn over_https_browsers_are_told_to_stay(app: Application) {
     app.get("/")
