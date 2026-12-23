@@ -53,6 +53,15 @@ curl https://example.com/api/v1/posts
 
 [docs/api.md](docs/api.md) describes the endpoints, tokens, limits, and how to let scripts on other sites use the API.
 
+## Installing
+
+The image [`korveld/anvilpress`](https://hub.docker.com/r/korveld/anvilpress) runs on any server with Docker, on amd64 and arm64. [docs/docker.md](docs/docker.md) has the steps:
+
+- **Coolify**: paste [`docker/coolify.yaml`](docker/coolify.yaml), set the domain and deploy.
+- **Docker Compose**: [`docker/compose.yaml`](docker/compose.yaml) comes with PostgreSQL and HTTPS from Caddy.
+
+Until 0.1.0 is released, use the tag `edge`, the development branch: `latest` comes with the release.
+
 ## Security
 
 AnvilPress closes WordPress's usual holes by default rather than with plugins:
@@ -66,8 +75,6 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 - **Plugins**: a WebAssembly sandbox without files, environment or network beyond the hosts an admin agreed to.
 - **API**: personal tokens stored as hashes, the same role checks as in the admin, and no use of the admin's session.
 - **Dependencies**: `cargo audit`, `npm audit` and `cargo deny` in CI, and Dependabot.
-
-[docs/docker.md](docs/docker.md) is about running AnvilPress in Docker and Coolify. The image comes to Docker Hub with the 0.1.0 release; until then, build it with `docker build -t anvilpress .`.
 
 [docs/security.md](docs/security.md) describes what AnvilPress does and what to set up on a production server: HTTPS, `APP_KEY`, HSTS, proxies and two-factor sign-in for admins. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 

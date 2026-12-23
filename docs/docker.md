@@ -16,6 +16,40 @@ The image [`korveld/anvilpress`](https://hub.docker.com/r/korveld/anvilpress) ru
 
 To update, pull the new image and deploy again. Back up first.
 
+If the site should be found, check that Coolify's noindex setting for the domain is off: with it, every answer carries `X-Robots-Tag: noindex, nofollow`, whatever AnvilPress's own settings say.
+
+## On a server with Docker Compose
+
+[`docker/compose.yaml`](../docker/compose.yaml) runs AnvilPress, PostgreSQL and [Caddy](https://caddyserver.com), which gets the certificate for HTTPS and renews it. The domain must already point at the server, and ports 80 and 443 must be free.
+
+1. Put `compose.yaml` in a folder of its own, with an `.env` next to it that only you can read (`chmod 600 .env`):
+
+    ```sh
+    DOMAIN=example.com
+    # docker run --rm korveld/anvilpress key:generate --show
+    APP_KEY=base64:...
+    # openssl rand -hex 24
+    DB_PASSWORD=...
+    ```
+
+2. Start it: `docker compose up -d --wait`
+3. Make the first admin: `docker compose exec anvilpress anvilpress user:create`. Then sign in at `/admin`.
+
+To update: back up, then `docker compose pull && docker compose up -d --wait`. `ANVILPRESS_VERSION` in `.env` keeps to one version, such as `0.1.0`.
+
+To back up the database and the uploads, plugins and themes:
+
+```sh
+docker compose exec -T postgres pg_dump -U anvilpress -Fc anvilpress > anvilpress.dump
+docker compose exec -T anvilpress tar -cz storage > storage.tar.gz
+```
+
+Copy both off the server, with `.env`.
+
+## Behind another reverse proxy
+
+Send every request to the container's port 8000 with the visitor's `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and name the proxy in `TRUSTED_PROXIES`. Let AnvilPress serve `/media` and `/media-sizes`. If the proxy serves them from the volume itself, it must run nothing from there (no PHP, no CGI) and send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox; default-src 'none'`, as AnvilPress does.
+
 ## Settings
 
 | Variable | |
