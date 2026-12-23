@@ -109,7 +109,7 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 ### Requirements
 
 - [Rust](https://rustup.rs) via rustup: the toolchain version is pinned in `rust-toolchain.toml` and installed automatically
-- [Node.js](https://nodejs.org) 22.18+ or 24.11+
+- [Node.js](https://nodejs.org) 22.22.2+ or 24.15+
 - [Docker](https://docs.docker.com/get-docker/) with Compose, for PostgreSQL (or your own PostgreSQL 18 server)
 - [Laravel CLI](https://laravel.com/rust/docs/installation#installing-the-laravel-cli) (optional; without it, use `cargo run -- <command>` instead of `laravel <command>`)
 
