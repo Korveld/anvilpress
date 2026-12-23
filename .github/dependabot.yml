@@ -32,6 +32,10 @@ updates:
           interval: weekly
       cooldown:
           default-days: 5
+      # The types follow the Node version AnvilPress is built with (see Dockerfile), not the newest one...
+      ignore:
+          - dependency-name: '@types/node'
+            update-types: ['version-update:semver-major']
       groups:
           npm:
               update-types:
