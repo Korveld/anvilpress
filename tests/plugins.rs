@@ -408,6 +408,61 @@ async fn each_hostile_call_fails_for_its_own_reason(_app: Application) -> larave
     Ok(())
 }
 
+/// Four calls that never return take every instance; the fifth waits for one, and its wait is part of its time...
+#[laravel::test]
+async fn waiting_for_a_free_instance_is_part_of_the_time_limit(_app: Application) -> laravel::Result<()> {
+    let root = folder();
+    install(&root, "hostile", "hostile", None);
+    let plugins = Plugins::scan(&[root], limits(1_000, 1_000));
+    let hostile = plugins.get("hostile").expect("hostile is installed");
+    let input = json!({ "value": "", "context": {} });
+    let endless = || hostile.call("content_render", &input);
+    // An instance is made ready when it's first needed, which isn't the plugin's time: have all four...
+    let _ = tokio::join!(endless(), endless(), endless(), endless());
+    let late = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let started = Instant::now();
+        let result = endless().await;
+
+        (result, started.elapsed())
+    };
+
+    let (first, second, third, fourth, (fifth, took)) = tokio::join!(endless(), endless(), endless(), endless(), late);
+
+    for result in [first, second, third, fourth, fifth] {
+        assert!(result.is_err());
+    }
+    // Nearly two limits if the call got a whole one after the wait...
+    assert!(took < Duration::from_millis(1_400), "{took:?}");
+
+    Ok(())
+}
+
+/// Two calls that never return, the second half a limit behind: the first running out of time isn't its end...
+#[laravel::test]
+async fn a_call_out_of_time_leaves_the_others_running(_app: Application) -> laravel::Result<()> {
+    let root = folder();
+    install(&root, "hostile", "hostile", None);
+    let plugins = Plugins::scan(&[root], limits(1_000, 1_000));
+    let hostile = plugins.get("hostile").expect("hostile is installed");
+    let input = json!({ "value": "", "context": {} });
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let started = Instant::now();
+        let result = hostile.call("content_render", &input).await;
+
+        (result, started.elapsed())
+    };
+
+    let (first, (second, took)) = tokio::join!(hostile.call("content_render", &input), later);
+
+    assert_eq!(first.unwrap_err(), "timeout");
+    assert_eq!(second.unwrap_err(), "timeout");
+    assert!(took > Duration::from_millis(900), "{took:?}");
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn plugin_blocks_render_on_the_site_the_feed_and_the_preview(app: Application) -> laravel::Result<()> {
     turned_on("hello", "hello").await?;

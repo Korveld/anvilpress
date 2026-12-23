@@ -12,6 +12,10 @@ pub struct Security {
     /// How long, in seconds, a browser keeps to HTTPS after a visit over it; `0` makes it forget...
     #[env("HSTS_MAX_AGE", default = 31_536_000)]
     pub hsts_max_age: u64,
+    /// The reverse proxies whose `X-Forwarded-*` headers are believed: addresses, networks such as `10.0.0.0/8`, or
+    /// `*` for whoever connects. None by default...
+    #[env("TRUSTED_PROXIES", separator = ",", default = Vec::new())]
+    pub trusted_proxies: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

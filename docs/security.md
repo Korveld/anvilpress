@@ -155,9 +155,10 @@ updates weekly.
   again; leak it and someone can forge sessions. To replace it, move the old key to `APP_PREVIOUS_KEYS` first.
 - **HSTS**: `HSTS_MAX_AGE` (in seconds, a year by default) is how long browsers refuse plain HTTP after a visit. Start
   lower, such as `300`, until you are sure HTTPS works everywhere on the domain; `0` makes browsers forget.
-- **Behind a reverse proxy or load balancer** that terminates TLS, list its addresses with
-  `middleware.trust_proxies([...])` in `src/app.rs`. Until you do, AnvilPress sees plain HTTP from the proxy: no HSTS,
-  and the proxy's address instead of the visitor's in the activity log and the sign-in limits.
+- **Behind a reverse proxy or load balancer** that terminates TLS, list its addresses in `TRUSTED_PROXIES`, separated by
+  commas: `10.0.0.5`, a network such as `10.0.0.0/8`, or `*` for whoever connects, which is safe only when nobody can
+  reach AnvilPress past the proxy. Until you do, AnvilPress sees plain HTTP from the proxy: no HSTS, and the proxy's
+  address instead of the visitor's in the activity log and the sign-in limits.
 - **Don't let the web server run anything from `storage/`.** Uploads live in `storage/app/media`; let AnvilPress serve
   them, or, if the proxy serves them itself, send the same `nosniff` and `sandbox` headers and never pass them to PHP
   or CGI.

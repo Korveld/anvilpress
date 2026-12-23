@@ -1,6 +1,6 @@
 [package]
 name = "anvilpress"
-version = "0.0.7"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "AGPL-3.0-or-later"
@@ -40,6 +40,13 @@ toml = "1.2.3"
 totp-rs = { version = "6", features = ["otpauth", "gen_secret"] }
 tracing = "0.1"
 
+# What the Docker image ships: smaller and a little faster, for a longer build. Panics still unwind, since a failed
+# request or plugin call mustn't take the others with it...
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
 debug = "line-tables-only"
@@ -68,4 +75,42 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.moxcms]
+opt-level = 3
+
+# Plugins are compiled when they're loaded and for calls that run at the same time. An unoptimised compiler takes
+# seconds for each, past the limits a request and a plugin's call have...
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+
+[profile.dev.package.cranelift-entity]
+opt-level = 3
+
+[profile.dev.package.cranelift-bforest]
+opt-level = 3
+
+[profile.dev.package.cranelift-bitset]
+opt-level = 3
+
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+
+[profile.dev.package.wasmtime-environ]
+opt-level = 3
+
+[profile.dev.package.regalloc2]
+opt-level = 3
+
+[profile.dev.package.wasmparser]
+opt-level = 3
+
+[profile.dev.package.gimli]
+opt-level = 3
+
+[profile.dev.package.hashbrown]
+opt-level = 3
+
+[profile.dev.package.smallvec]
 opt-level = 3
