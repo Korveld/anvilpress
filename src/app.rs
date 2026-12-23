@@ -5,6 +5,7 @@ use laravel::time::ToSpan;
 use laravel::validation::PasswordRule;
 use laravel::{Application, inertia, model};
 
+use crate::config::security::Security;
 use crate::http::middleware::{HandleInertiaRequests, example_middleware, security_headers};
 use crate::models::User;
 use crate::routes;
@@ -62,7 +63,13 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            // A wrong address stops the application at once, rather than leave it without HSTS and with the proxy's
+            // address for everyone's...
+            let proxies = &config.section::<Security>().trusted_proxies;
+            if !proxies.is_empty() {
+                middleware.trust_proxies(proxies.iter().map(|proxy| proxy.trim()));
+            }
             // A block document is content as written: spaces at the edges of text and code, and empty fields, are
             // part of it. `Document::parse` checks it instead.
             middleware.replace(TrimStrings::except(BLOCK_DOCUMENT_FIELDS));
