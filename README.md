@@ -60,8 +60,6 @@ The image [`korveld/anvilpress`](https://hub.docker.com/r/korveld/anvilpress) ru
 - **Coolify**: paste [`docker/coolify.yaml`](docker/coolify.yaml), set the domain and deploy.
 - **Docker Compose**: [`docker/compose.yaml`](docker/compose.yaml) comes with PostgreSQL and HTTPS from Caddy.
 
-Until 0.1.0 is released, use the tag `edge`, the development branch: `latest` comes with the release.
-
 ## Security
 
 AnvilPress closes WordPress's usual holes by default rather than with plugins:
@@ -99,12 +97,12 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 | 4 | Public site and themes | ✅ Done (v0.0.5) |
 | 5 | Security hardening | ✅ Done (v0.0.6) |
 | 6 | Extensibility: hooks, plugins, REST API | ✅ Done (v0.0.7) |
-| 7 | Deployment | ⏳ Planned |
+| 7 | Deployment: Docker image, Coolify, install guide | ✅ Done (v0.1.0) |
 
 ## Branches and versions
 
-- `main` holds the latest finished version; each one is tagged (`v0.0.1`, …).
-- Development happens in version branches: `0.0.1`, `0.0.2`, and so on.
+- `main` holds the latest finished version; each one is tagged (`v0.1.0`, …).
+- Development happens in version branches, now `0.2.0`.
 
 ## Development
 
@@ -120,7 +118,7 @@ AnvilPress closes WordPress's usual holes by default rather than with plugins:
 ```shell
 git clone https://github.com/Korveld/anvilpress.git
 cd anvilpress
-git switch 0.1.0    # the current development branch
+git switch 0.2.0    # the current development branch
 
 npm run setup       # .env, PostgreSQL in Docker, npm packages, APP_KEY, migrations
 laravel user:create # the first admin account (there is no public registration)
