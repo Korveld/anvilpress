@@ -21,7 +21,7 @@ name = "app"
 [dependencies]
 ammonia = "4.2.6"
 anvilpress-plugin-api = { path = "crates/anvilpress-plugin-api" }
-constant_time_eq = "0.4"
+constant_time_eq = "0.6"
 extism = { version = "1.42", default-features = false, features = ["wasmtime-default-features"] }
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
