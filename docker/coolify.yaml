@@ -1,0 +1,35 @@
+# AnvilPress for Coolify: New Resource → Docker Compose Empty, and paste this. Coolify makes the passwords and the key up
+# and keeps them under Environment Variables. docs/docker.md has the steps.
+services:
+    anvilpress:
+        image: korveld/anvilpress:latest
+        environment:
+            - SERVICE_URL_ANVILPRESS_8000
+            - APP_URL=${SERVICE_URL_ANVILPRESS}
+            - APP_KEY=base64:${SERVICE_REALBASE64_32_APPKEY}
+            - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/anvilpress
+            # Only Coolify's proxy and this compose file's containers reach AnvilPress, since it publishes no port...
+            - TRUSTED_PROXIES=*
+        volumes:
+            - anvilpress-storage:/app/storage
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:18-alpine
+        environment:
+            - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+            - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+            - POSTGRES_DB=anvilpress
+        volumes:
+            - postgres-data:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U ${SERVICE_USER_POSTGRES} -d anvilpress']
+            interval: 10s
+            timeout: 5s
+            retries: 10
+
+volumes:
+    anvilpress-storage:
+    postgres-data:

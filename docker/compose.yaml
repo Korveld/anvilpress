@@ -1,0 +1,53 @@
+# AnvilPress on a server of its own, with PostgreSQL and HTTPS from Caddy. docs/docker.md has the steps; the settings
+# are in an `.env` file next to this one: DOMAIN, APP_KEY and DB_PASSWORD.
+name: anvilpress
+
+services:
+    anvilpress:
+        image: korveld/anvilpress:${ANVILPRESS_VERSION:-latest}
+        restart: unless-stopped
+        environment:
+            APP_URL: https://${DOMAIN:?set DOMAIN in .env, such as example.com}
+            APP_KEY: ${APP_KEY:?set APP_KEY in .env}
+            DATABASE_URL: postgres://anvilpress:${DB_PASSWORD:?set DB_PASSWORD in .env}@postgres:5432/anvilpress
+            # Only Caddy reaches AnvilPress, since it publishes no port...
+            TRUSTED_PROXIES: '*'
+        volumes:
+            - storage:/app/storage
+        depends_on:
+            postgres:
+                condition: service_healthy
+
+    postgres:
+        image: postgres:18-alpine
+        restart: unless-stopped
+        environment:
+            POSTGRES_USER: anvilpress
+            POSTGRES_PASSWORD: ${DB_PASSWORD}
+            POSTGRES_DB: anvilpress
+        volumes:
+            - database:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U anvilpress']
+            interval: 10s
+            timeout: 5s
+            retries: 10
+
+    # Gets a certificate from Let's Encrypt for DOMAIN and renews it...
+    caddy:
+        image: caddy:2-alpine
+        restart: unless-stopped
+        command: caddy reverse-proxy --from ${DOMAIN} --to anvilpress:8000
+        ports:
+            - '80:80'
+            - '443:443'
+            - '443:443/udp'
+        volumes:
+            - certificates:/data
+        depends_on:
+            - anvilpress
+
+volumes:
+    storage:
+    database:
+    certificates:

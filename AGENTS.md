@@ -20,6 +20,7 @@ AnvilPress is a WordPress-style CMS built on Laravel for Rust. Pages are server-
 - `plugins/{slug}/` — Installed plugins: `plugin.toml` and `plugin.wasm` (none ship with the core). `docs/plugins.md` is the guide for plugin authors: keep it in step with hooks, host functions and limits.
 - `packages/plugin-ui/` — The browser side of the bridge for plugins' own admin pages, under MIT OR Apache-2.0 like the plugin crates.
 - `resources/js/pages/` — Inertia React page components (the content editor only).
+- `Dockerfile`, `docker/` — The image published on Docker Hub (`.github/workflows/image.yml`), its entrypoint and Coolify's compose file; `docs/docker.md` is the guide. `.dockerignore` names what the build may see: add a folder the application needs there and to the `Dockerfile`.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands
