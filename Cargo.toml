@@ -31,7 +31,7 @@ constant_time_eq = "0.6"
 extism = { version = "1.42", default-features = false, features = ["wasmtime-default-features"] }
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
-laravel-rust = { version = "0.4", features = ["database-postgres", "redis", "sqs"] }
+laravel-rust = { version = "0.7", features = ["database-postgres", "redis", "sqs"] }
 mimalloc = "0.1"
 percent-encoding = "2.3.2"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
